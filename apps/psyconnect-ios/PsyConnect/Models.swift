@@ -71,6 +71,10 @@ struct SiteConfig: Codable, Sendable {
         var topics: [String]?
         var exclude: [String]?
         var excludeText: [String]?
+        /// App-only: drug-named titles the site keeps but the App Store won't.
+        var appExclude: [String]?
+        /// App-only, also matched in the description.
+        var appExcludeText: [String]?
     }
     struct Organizers: Codable, Sendable {
         var organizers: [String]?

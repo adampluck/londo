@@ -5,6 +5,7 @@ struct SavedView: View {
     @Environment(Router.self) private var router
     @Environment(EventStore.self) private var store
     @Environment(Follows.self) private var follows
+    @State private var showAbout = false
 
     var body: some View {
         @Bindable var router = router
@@ -37,6 +38,18 @@ struct SavedView: View {
             .background(Color.background)
             .navigationTitle("Saved")
             .appDestinations()
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showAbout = true } label: { Image(systemName: "info.circle") }
+                        .accessibilityLabel("About, privacy and contact")
+                }
+            }
+            .sheet(isPresented: $showAbout) { AboutView() }
+            #if DEBUG
+            .task(id: router.debugSheet) {
+                if router.debugSheet == "about" { router.debugSheet = nil; showAbout = true }
+            }
+            #endif
         }
     }
 

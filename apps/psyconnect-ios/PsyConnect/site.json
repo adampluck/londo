@@ -73,6 +73,36 @@
   ],
   "excludeText": [
    "shibari"
+  ],
+  "appExclude": [
+   "microdos",
+   "ayahuasca",
+   "psilocybin",
+   "magic mushroom",
+   "magic truffle",
+   "mushroom ceremony",
+   "truffle ceremony",
+   "master plant",
+   "ketamine",
+   "dmt",
+   "5-meo",
+   "bufo",
+   "kambo",
+   "mdma",
+   "lsd",
+   "iboga",
+   "san pedro",
+   "huachuma",
+   "peyote"
+  ],
+  "appExcludeText": [
+   "ayahuasca",
+   "psilocybin",
+   "microdos",
+   "kambo",
+   "bufo",
+   "5-meo",
+   "iboga"
   ]
  },
  "topics": [

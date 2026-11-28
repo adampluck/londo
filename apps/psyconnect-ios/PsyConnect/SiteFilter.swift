@@ -36,7 +36,34 @@ struct SiteFilter: Sendable {
         return excludeText.contains { Self.wordStart(deep, $0) }
     }
 
+    /// App-only exclude (SITE-JSON `filter.appExclude`): App Review reads a
+    /// listing that names a specific drug as promoting it (guideline 1.4.3).
+    /// Title + organiser, word-start like `exclude`. Applies to our own events
+    /// too. The built-in list covers a live config that lacks the key.
+    static let defaultAppExclude = [
+        "microdos", "ayahuasca", "psilocybin", "magic mushroom", "magic truffle",
+        "mushroom ceremony", "truffle ceremony", "master plant", "ketamine",
+        "dmt", "5-meo", "bufo", "kambo", "mdma", "lsd", "iboga", "san pedro",
+        "huachuma", "peyote",
+    ]
+    /// Also matched in the description: only terms where a mention nearly
+    /// always means taking the drug (ketamine/MDMA turn up in "no drugs"
+    /// small print, so they stay title-only).
+    static let defaultAppExcludeText = [
+        "ayahuasca", "psilocybin", "microdos", "kambo", "bufo", "5-meo", "iboga",
+    ]
+
+    func isAppExcluded(_ e: Event) -> Bool {
+        let terms = site.filter?.appExclude ?? Self.defaultAppExclude
+        let deepTerms = site.filter?.appExcludeText ?? Self.defaultAppExcludeText
+        let hay = [e.title, e.organizerName ?? ""].joined(separator: " ").lowercased()
+        if terms.contains(where: { Self.wordStart(hay, $0.lowercased()) }) { return true }
+        let deep = hay + " " + (e.description ?? "").lowercased()
+        return deepTerms.contains { Self.wordStart(deep, $0.lowercased()) }
+    }
+
     func matches(_ e: Event) -> Bool {
+        if isAppExcluded(e) { return false }
         if isOurs(e) { return true }
         guard let filter = site.filter else { return true }
         if isExcluded(e) { return false }

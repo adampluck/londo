@@ -1738,6 +1738,15 @@ body.static-page {
   margin-bottom: 0;
 }
 
+/* subheadings inside long lead copy (privacy, app pages) */
+.static-lead-head {
+  margin: 1.6rem 0 0.6rem;
+  font-family: var(--display);
+  font-size: 1.2rem;
+  font-weight: 500;
+  color: var(--ink);
+}
+
 /* final count/freshness line sits a touch quieter */
 .static-intro .static-lead:last-child {
   margin-top: 0.9rem;
@@ -2954,4 +2963,31 @@ body.theme-night .blob { opacity: 0.35; }
 /* a listing's day anchors sit on cards now (week groups): land with room */
 .static-listing .card[id] {
   scroll-margin-top: 1rem;
+}
+
+/* /app/ page */
+.static-faq-q {
+  margin: 1rem 0 0.3rem;
+  font-size: 1.02rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.static-app-list {
+  padding-left: 1.2rem;
+}
+.static-app-list li { margin: 0.25rem 0; }
+.static-cta { margin: 1.1rem 0 0.4rem; }
+.static-cta-btn {
+  display: inline-block;
+  padding: 0.7rem 1.2rem;
+  border-radius: 999px;
+  background: var(--gold);
+  color: var(--cta-ink, #fff);
+  font-weight: 600;
+  text-decoration: none;
+}
+.static-app a:not(.static-cta-btn) {
+  color: var(--peach);
+  text-decoration: none;
+  border-bottom: 1px dotted rgba(232, 169, 140, 0.45);
 }

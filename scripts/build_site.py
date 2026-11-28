@@ -1379,7 +1379,9 @@ ABOUT_CONTENT: dict[str, list[str]] = {
 }
 
 # /privacy/ page copy, per site id. Same opt-in pattern as ABOUT_CONTENT —
-# a site with no entry gets no privacy page.
+# a site with no entry gets no privacy page. An entry starting "## " is a
+# subheading. The iPhone app section must match the app's
+# PrivacyInfo.xcprivacy and its App Privacy answers (apps/psyconnect-ios/APP_STORE.md).
 PRIVACY_CONTENT: dict[str, list[str]] = {
     "psyconnect": [
         "PsyConnect has no user accounts and no cookies. The only personal "
@@ -1387,6 +1389,7 @@ PRIVACY_CONTENT: dict[str, list[str]] = {
         "Who's responsible: PsyConnect is run by Adam Pluck, who is the "
         "data controller for the personal data described here. For "
         "anything about your data, email hello@psyconnect.london.",
+        "## the website and the weekly email",
         "If you sign up for the weekly email, we keep your email address, "
         "the page you signed up on, how you found the site (for example "
         "\"google, organic\", and the page you arrived on), and the topics "
@@ -1431,9 +1434,69 @@ PRIVACY_CONTENT: dict[str, list[str]] = {
         "The community join page and the email sign-up run a Cloudflare "
         "Turnstile check, which sends your IP address to Cloudflare to "
         "confirm you're not a bot. Nothing about that check is stored here.",
+        "## the iPhone app",
+        "The PsyConnect iPhone app collects no personal data. It has no "
+        "accounts, no analytics, no ads and no tracking, and it doesn't "
+        "ask for your location.",
+        "Events you save, the practices and hosts you follow, and your "
+        "reminders are kept on your iPhone only; deleting the app deletes "
+        "them. Reminders and \"new for you\" alerts are local "
+        "notifications scheduled on the phone, and events are added to "
+        "iPhone search and Siri on the device.",
+        "If you add an event to your calendar, it goes through the iPhone's "
+        "own calendar screen, which you confirm; the app can't read your "
+        "calendar.",
+        "To show listings, the app downloads them from our event database "
+        "(hosted by Supabase) and from this website, and loads event "
+        "images straight from the organiser's or ticketing platform's "
+        "servers. Like any web server, each sees your IP address when the "
+        "app asks for something. Nothing you do in the app is sent back.",
+        "If you've chosen to share analytics with app developers in your "
+        "iPhone's settings, Apple may pass us anonymous crash reports.",
     ],
 }
 
+
+# /app/ page: the iPhone app's landing page and the App Store's Support URL
+# (App Review opens it, so it must be live before a submission). Per site
+# id, like ABOUT_CONTENT. Until APP_STORE_URL is set it carries no download
+# button, stays noindex and out of the sitemap, and nothing links to it.
+APP_STORE_URL = ""  # e.g. "https://apps.apple.com/gb/app/psyconnect/id0000000000"
+APP_CONTENT: dict[str, dict] = {
+    "psyconnect": {
+        "lead": [
+            "PsyConnect for iPhone puts London's in-person consciousness, "
+            "ceremony, breathwork, ecstatic dance and connection events in "
+            "your pocket: the same listings as this site, built for the phone.",
+            "It's free. No account, no ads, no in-app purchases, and it "
+            "doesn't collect any personal data.",
+        ],
+        "features": [
+            "Browse the next 30 days by day, practice, vibe, area or price.",
+            "See everything on a map of London.",
+            "Save events and get a reminder before they start.",
+            "Follow a practice or a host to hear when they list something new.",
+            "Add events to your calendar, or ask Siri what's on tonight.",
+            "Short guides to each practice, from cacao to contact improv.",
+            "Your saved events still work offline.",
+        ],
+        "faq": [
+            ("Where do the listings come from?",
+             "From organisers' own pages and ticketing platforms, checked "
+             "several times a day. Tickets are bought from the organiser; "
+             "nothing is sold in the app, and nothing is sponsored."),
+            ("An event is wrong or missing.",
+             "The listing comes from the organiser's own page, so that's "
+             "the quickest fix. Otherwise email us and we'll look into it."),
+            ("Reminders aren't arriving.",
+             "Check Settings → Notifications → PsyConnect on your iPhone and "
+             "make sure notifications are allowed."),
+            ("What about my data?",
+             "Everything you save stays on your iPhone. The privacy policy "
+             "has the details."),
+        ],
+    },
+}
 
 # Seasonal pages: the dates people search for every year ("winter solstice
 # london", "sober nye london"). Each keeps one address with no year in it,
@@ -5088,9 +5151,19 @@ def privacy_url() -> str:
     return f"{BASE_URL}/privacy/"
 
 
+def lead_paragraphs_html(paragraphs: list[str]) -> str:
+    """Lead paragraphs; an entry starting "## " becomes a subheading."""
+    return "".join(
+        f'<h2 class="static-lead-head">{esc(p[3:])}</h2>'
+        if p.startswith("## ")
+        else f'<p class="static-lead">{esc(p)}</p>'
+        for p in paragraphs
+    )
+
+
 def privacy_page(paragraphs: list[str]) -> str:
     canonical = privacy_url()
-    lead_html = "".join(f'<p class="static-lead">{esc(p)}</p>' for p in paragraphs)
+    lead_html = lead_paragraphs_html(paragraphs)
     meta_desc = paragraphs[0]
     if len(meta_desc) > 160:
         meta_desc = meta_desc[:157].rsplit(" ", 1)[0] + "…"
@@ -5118,6 +5191,61 @@ def privacy_page(paragraphs: list[str]) -> str:
         DEFAULT_OG_IMAGE,
         body,
         css_prefix="..",
+    )
+
+
+def app_url() -> str:
+    return f"{BASE_URL}/app/"
+
+
+def app_page(c: dict) -> str:
+    canonical = app_url()
+    contact = "hello@psyconnect.london"
+    lead_html = lead_paragraphs_html(c["lead"])
+    features = "".join(f"<li>{esc(f)}</li>" for f in c["features"])
+    faq = "".join(
+        f'<h3 class="static-faq-q">{esc(q)}</h3><p class="static-lead">{esc(a)}</p>'
+        for q, a in c["faq"]
+    )
+    cta = (
+        f'<p class="static-cta"><a class="static-cta-btn" href="{esc(APP_STORE_URL)}" '
+        f'rel="noopener" data-goatcounter-click="app/store">Download on the App Store</a></p>'
+        if APP_STORE_URL
+        else ""
+    )
+    body = f"""
+  <nav class="static-crumbs" aria-label="breadcrumb">
+    <a href="{BASE_URL}/">{esc(display_name())}</a>
+    <span aria-hidden="true">/</span>
+    <span>iPhone app</span>
+  </nav>
+  <header class="static-list-head">
+    <p class="static-kicker">iPhone app</p>
+    <h1 class="static-title">{esc(display_name())} for iPhone</h1>
+    <div class="static-intro static-app">
+      {lead_html}
+      {cta}
+      <h2 class="static-lead-head">what it does</h2>
+      <ul class="static-lead static-app-list">{features}</ul>
+      <h2 class="static-lead-head">help and support</h2>
+      {faq}
+      <h2 class="static-lead-head">contact</h2>
+      <p class="static-lead">Questions, problems or ideas: email
+        <a href="mailto:{contact}">{contact}</a>. We usually reply within a couple of days.</p>
+      <p class="static-lead"><a href="{privacy_url()}">Privacy policy</a></p>
+    </div>
+  </header>
+  <p class="static-back">
+    <a href="{BASE_URL}/">← all of {esc(display_name())}</a>
+  </p>"""
+    return page(
+        f"iPhone app — {display_name()}",
+        c["lead"][0][:157].rsplit(" ", 1)[0] + "…",
+        canonical,
+        DEFAULT_OG_IMAGE,
+        body,
+        css_prefix="..",
+        head_extra="" if APP_STORE_URL else '\n  <meta name="robots" content="noindex">',
     )
 
 
@@ -5821,6 +5949,12 @@ def build(outdir: Path) -> None:
     if privacy_paras:
         write_index(outdir / "privacy", privacy_page(privacy_paras))
         urls.append(privacy_url())
+
+    app_content = APP_CONTENT.get(SITE["name"])
+    if app_content:
+        write_index(outdir / "app", app_page(app_content))
+        if APP_STORE_URL:
+            urls.append(app_url())
 
     # Unlisted by design: reachable only by typing the URL. No sitemap entry,
     # no .html twin, no link from any other page. Off until SITE.joinCommunity

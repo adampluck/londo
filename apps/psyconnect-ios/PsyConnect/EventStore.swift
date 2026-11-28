@@ -53,7 +53,11 @@ final class EventStore {
 
     private func apply(rows: [Event], site: SiteConfig) {
         self.site = site
-        self.events = rows.filter(SiteFilter(site: site).matches)
+        let siteFilter = SiteFilter(site: site)
+        self.events = rows.filter(siteFilter.matches)
+        #if DEBUG
+        for e in rows where siteFilter.isAppExcluded(e) { print("[psyconnect] app-excluded: \(e.title)") }
+        #endif
         self.phase = .loaded
         Favorites.shared.refresh(from: events)
     }

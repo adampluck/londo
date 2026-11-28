@@ -17,6 +17,10 @@ self.LONDO_CONFIG = {
   // static pages share one filter definition.
   // "channel": the footer's "follow us" link (SPA + static pages). Paste
   // the WhatsApp channel invite URL to switch it on; empty = hidden.
+  // "filter.appExclude": the iOS app only (the site and static pages ignore
+  // it). Titles/organisers naming a specific drug are dropped there, to keep
+  // App Review guideline 1.4.3 happy; "appExcludeText" also checks the
+  // description (only terms that nearly always mean taking the drug). Read live, so edits need no app update.
   // "joinCommunity": the unlisted /join-community/ page. Both the Worker URL
   // (workers/join-community) and the Turnstile *site* key must be set or the
   // page isn't built. The invite link itself is a Worker secret, never here.
@@ -56,7 +60,16 @@ self.LONDO_CONFIG = {
         "bon charge", "ydun",
         "aperitivo", "bottomless brunch", "coworking", "investor"
       ],
-      "excludeText": ["shibari"]
+      "excludeText": ["shibari"],
+      "appExclude": [
+        "microdos", "ayahuasca", "psilocybin", "magic mushroom", "magic truffle",
+        "mushroom ceremony", "truffle ceremony", "master plant", "ketamine",
+        "dmt", "5-meo", "bufo", "kambo", "mdma", "lsd", "iboga", "san pedro",
+        "huachuma", "peyote"
+      ],
+      "appExcludeText": [
+        "ayahuasca", "psilocybin", "microdos", "kambo", "bufo", "5-meo", "iboga"
+      ]
     },
     "topics": [
       "psychedelics", "consciousness", "spirituality & ritual",
