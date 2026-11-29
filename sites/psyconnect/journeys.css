@@ -14,6 +14,16 @@
   text-decoration: none;
 }
 
+.jr-head .static-kicker a:hover {
+  color: var(--peach);
+}
+
+/* the header's journeys icon, lit while you're here */
+.journey-page .journeys-toggle {
+  color: var(--peach);
+  border-color: var(--peach);
+}
+
 .jr-note {
   margin: 0.8rem 0 0;
   padding: 0.7rem 1rem;
@@ -292,12 +302,26 @@ input.jr-plan-name:focus {
     var(--dusk-2);
 }
 
-/* your own stop: a little sun in ochre */
+/* your own stop: its icon, in ochre */
 .jr-thumb-own {
-  background:
-    radial-gradient(circle, color-mix(in srgb, var(--gold) 70%, transparent) 0 22%, transparent 23%),
-    repeating-conic-gradient(color-mix(in srgb, var(--gold) 30%, transparent) 0 10deg, transparent 10deg 30deg),
-    color-mix(in srgb, var(--gold) 8%, var(--dusk-1));
+  display: grid;
+  place-items: center;
+  color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 12%, var(--dusk-1));
+}
+
+.jr-thumb-own svg,
+.jr-chip-icon svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.jr-thumb-own svg {
+  width: 55%;
+  height: 55%;
 }
 
 .jr-body {
@@ -814,6 +838,18 @@ input.jr-plan-name:focus {
 
 .jr-chip:hover {
   border-color: var(--gold);
+}
+
+.jr-chip-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.jr-chip-icon svg {
+  width: 1.05rem;
+  height: 1.05rem;
+  color: var(--gold);
 }
 
 .jr-field {

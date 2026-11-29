@@ -203,8 +203,15 @@
 
   // ---------- rendering ----------
 
+  // your own stop's icon, by what it's called (JOURNEY_STOP_ICONS in build_site.py)
+  const ICONS = (DATA.icons || []).map(([k, pat, svg]) => [k, new RegExp(pat, "i"), svg]);
+  function stopIcon(name) {
+    const hit = ICONS.find(([, re]) => re.test(name || ""));
+    return `<svg viewBox="0 0 24 24" aria-hidden="true">${hit ? hit[2] : DATA.iconDefault || ""}</svg>`;
+  }
+
   function thumbHtml(v) {
-    if (v.type === "c") return '<span class="jr-thumb jr-thumb-own" aria-hidden="true"></span>';
+    if (v.type === "c") return `<span class="jr-thumb jr-thumb-own" aria-hidden="true">${stopIcon(v.name)}</span>`;
     if (v.ev && v.ev.img) return `<img class="jr-thumb" src="${esc(v.ev.img)}" alt="" loading="lazy">`;
     return '<span class="jr-thumb jr-thumb-none" aria-hidden="true"></span>';
   }
@@ -617,7 +624,7 @@
     );
   }
 
-  const QUICK = ["Lunch", "Coffee", "Picnic", "Walk in the park", "Fire jam", "Garden hangout", "Dinner", "Pub"];
+  const QUICK = ["Lunch", "Coffee", "Picnic", "Walk in the park", "Fire jam", "Garden hangout", "At someone's home", "Dinner", "Pub"];
   const POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
 
   function openSheet(opts) {
@@ -681,7 +688,7 @@
       `</div>` +
       `<div class="jr-pane" data-pane="own"${tab === "own" ? "" : " hidden"}>` +
       `<p class="jr-hint">Lunch, a café, a fire jam, a few hours in someone's garden — anything the group does together.</p>` +
-      `<div class="jr-chips">${QUICK.map((q) => `<button type="button" class="jr-chip" data-quick="${esc(q)}">${esc(q)}</button>`).join("")}</div>` +
+      `<div class="jr-chips">${QUICK.map((q) => `<button type="button" class="jr-chip jr-chip-icon" data-quick="${esc(q)}">${stopIcon(q)}${esc(q)}</button>`).join("")}</div>` +
       `<label class="jr-field"><span>what</span><input name="name" maxlength="80" required placeholder="Lunch at …" value="${esc(editing ? editing.name : "")}"></label>` +
       `<div class="jr-row"><label class="jr-field"><span>from</span><input name="start" type="time" step="900" required value="${hm(defStart)}"></label>` +
       `<label class="jr-field"><span>for</span><select name="mins">${[30, 45, 60, 90, 120, 180, 240]

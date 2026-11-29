@@ -3240,12 +3240,19 @@ def static_topbar(css_prefix: str, map_href: str | None = None, signup: bool = F
         if map_href and map_available()
         else ""
     )
+    journeys = (
+        f'<a class="theme-toggle journeys-toggle" href="{journeys_url()}" '
+        'aria-label="Journeys: plan a day out together" title="journeys" '
+        f'data-goatcounter-click="static/journeys">{JOURNEY_SVG}</a>'
+        if _journeys_on()
+        else ""
+    )
     return f"""<header class="topbar static-topbar">
     <div>
       <p class="site-title"><a class="home" href="{BASE_URL}/" aria-label="{esc(display_name())} home">{site_wordmark(css_prefix)}</a></p>
       <p class="tagline">{esc(SITE["tagline"])}</p>
     </div>
-    <div class="topbar-actions">{signup_button() if signup else ""}{pin}{theme_toggle_html()}</div>
+    <div class="topbar-actions">{signup_button() if signup else ""}{journeys}{pin}{theme_toggle_html()}</div>
   </header>"""
 
 
@@ -5093,6 +5100,59 @@ JOURNEY_PLANS: dict[date, list[dict]] = {}
 # around this" on its page)
 JOURNEY_ANCHOR: dict[tuple[str, str], str] = {}
 
+# Your own stops' icons, picked by what the stop is called — first match
+# wins, so "picnic" comes before "lunch" and "garden" before "walk". The
+# same list rides in the day page's JSON for journeys.js, so this is the
+# only copy. Line art on a 24-box, as EXPLORE_ICONS.
+JOURNEY_STOP_ICONS: list[tuple[str, str, str]] = [
+    ("picnic", r"picnic",
+     '<path d="M3.5 10.5h17l-1.8 8.2a2 2 0 0 1-2 1.6H7.3a2 2 0 0 1-2-1.6z"/>'
+     '<path d="M8 10.5 10.5 4M16 10.5 13.5 4"/><path d="M7 14.5h10M8 17.5h8"/>'),
+    ("fire", r"fire|bonfire|jam|drum|singing|campfire",
+     '<path d="M12 3c.5 3 4.5 4.6 4.5 8.6a4.5 4.5 0 0 1-9 0c0-2 1-3.2 2-4 .2 1.6 1 2.4 2 2.6C11 8 11 5.5 12 3z"/>'
+     '<path d="M4.5 21.5l15-4M19.5 21.5l-15-4"/>'),
+    ("garden", r"garden|flower|allotment",
+     '<circle cx="12" cy="8" r="1.8"/>'
+     '<path d="M12 6.2a2.3 2.3 0 1 1 3.3 2.6M15.3 8.8a2.3 2.3 0 1 1-2 3M10.7 11.8a2.3 2.3 0 1 1-2-3M8.7 8.8a2.3 2.3 0 1 1 3.3-2.6"/>'
+     '<path d="M12 12.5V21M12 17c-2.5 0-4-1.5-4.5-3.5 2.5 0 4 1.3 4.5 3.5zM12 18.5c2.5 0 4-1.5 4.5-3.5-2.5 0-4 1.3-4.5 3.5z"/>'),
+    ("home", r"\bhome\b|house|\bflat\b|['’]s place",
+     '<path d="M4 11 12 4l8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/>'),
+    ("coffee", r"coffee|caf[eé]|\btea\b|cake",
+     '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 10.5h1.5a2.5 2.5 0 0 1 0 5H16"/>'
+     '<path d="M9 3.5c-.8 1.2.8 2 0 3.2M12.5 3.5c-.8 1.2.8 2 0 3.2"/><path d="M4 21.5h13"/>'),
+    ("pub", r"\bpub\b|drink|\bbar\b|pint|beer|wine",
+     '<path d="M6.5 6h9l-1 14a1.5 1.5 0 0 1-1.5 1.4H9a1.5 1.5 0 0 1-1.5-1.4z"/>'
+     '<path d="M15.3 9h1.7a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-2.1"/><path d="M6.6 9.5h8.8"/>'
+     '<path d="M7 6a2 2 0 0 1 2.5-2.5 2.5 2.5 0 0 1 4.3.3A2 2 0 0 1 15.5 6"/>'),
+    ("dinner", r"dinner|supper|restaurant|\bmeal\b|feast",
+     '<path d="M3 17.5h18"/><path d="M4.5 17.5a7.5 7.5 0 0 1 15 0"/><path d="M12 10V8.5M10.5 8.5h3"/>'
+     '<path d="M5 20.5h14"/>'),
+    ("lunch", r"lunch|brunch|breakfast|food|\beat\b|bite|sandwich",
+     '<circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="2.6"/>'
+     '<path d="M3.5 4v4.5a1.5 1.5 0 0 0 3 0V4M5 9.5V20"/><path d="M21 4c-1.4 0-2.3 2-2.3 5s.9 3 2.3 3v8"/>'),
+    ("walk", r"walk|park|heath|stroll|common|wander|nature|woods?\b|river",
+     '<path d="M12 21v-6"/>'
+     '<path d="M12 15c-4 0-6.5-2.3-6.5-5.3 0-2.4 1.6-4 3.4-4.4A4 4 0 0 1 12 3a4 4 0 0 1 3.1 2.3c1.8.4 3.4 2 3.4 4.4 0 3-2.5 5.3-6.5 5.3z"/>'
+     '<path d="M12 18l-2.5-2M12 17l2.5-2.2"/><path d="M5 21h14"/>'),
+]
+# anything else the group does together
+JOURNEY_STOP_ICON_DEFAULT = (
+    '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M4.6 4.6l1.8 1.8'
+    'M17.6 17.6l1.8 1.8M2.5 12H5M19 12h2.5M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/>'
+)
+# the header's way in: a winding route between two stops
+JOURNEY_SVG = (
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="2.2"/>'
+    '<circle cx="18" cy="6" r="2.2"/><path d="M8.2 18H14a3.5 3.5 0 0 0 0-7h-4a3.5 3.5 0 0 1 0-7h5.8"/></svg>'
+)
+
+
+def journey_stop_icon(name: str) -> str:
+    for _key, pattern, paths in JOURNEY_STOP_ICONS:
+        if re.search(pattern, name or "", re.I):
+            return f'<svg viewBox="0 0 24 24" aria-hidden="true">{paths}</svg>'
+    return f'<svg viewBox="0 0 24 24" aria-hidden="true">{JOURNEY_STOP_ICON_DEFAULT}</svg>'
+
 
 def _journeys_on() -> bool:
     return bool((SITE_JSON.get("features") or {}).get("journeys"))
@@ -5451,7 +5511,7 @@ def journey_path_html(stops: list[dict]) -> str:
                 '<li class="jr-stop jr-own">'
                 f'<p class="jr-time">{_journey_hm(s["time"])}<span>{_journey_hm(end)}</span></p>'
                 '<span class="jr-node" aria-hidden="true"></span>'
-                '<div class="jr-card"><span class="jr-thumb jr-thumb-own" aria-hidden="true"></span>'
+                f'<div class="jr-card"><span class="jr-thumb jr-thumb-own" aria-hidden="true">{journey_stop_icon(s["name"])}</span>'
                 '<div class="jr-body"><p class="jr-kind">your own stop</p>'
                 f'<h3 class="jr-title">{esc(s["name"])}</h3>'
                 f'<p class="jr-meta">{esc(s.get("label") or "")}</p></div></div></li>'
@@ -5514,6 +5574,8 @@ def journey_data_json(day: date, pool: list[dict], plans: list[dict]) -> str:
         # London's UTC offset that day, for your own stops' calendar times
         "tz": datetime(day.year, day.month, day.day, 12, tzinfo=LONDON).strftime("%z"),
         "carto": _carto_key(),
+        "icons": [[k, pat, paths] for k, pat, paths in JOURNEY_STOP_ICONS],
+        "iconDefault": JOURNEY_STOP_ICON_DEFAULT,
     }
     # "</" must not appear inside a <script> block
     return json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
@@ -5548,8 +5610,9 @@ def journey_day_page(day: date) -> str:
         f"This day has been and gone. <a href=\"{journeys_url()}\">Plan another →</a></p>"
     )
     body = f"""
+  {static_controls(home_date_strip_html(), None, "journeys")}
   <header class="static-list-head jr-head">
-    <p class="static-kicker"><a href="{journeys_url()}">{esc(display_name())} journeys</a> · {esc(label)}</p>
+    <p class="static-kicker"><a href="{BASE_URL}/">← all events</a> · <a href="{journeys_url()}">journeys</a> · {esc(label)}</p>
     <h1 class="static-title">A day together, {esc(label)}</h1>
     <div class="static-intro"><p class="static-lead">{esc(lead)}</p></div>
     {stale}
@@ -5626,8 +5689,9 @@ def journeys_index_page() -> str:
         else '<p class="static-lead">No weekend days to plan just yet — check back soon.</p>'
     )
     body = f"""
+  {static_controls(home_date_strip_html(), None, "journeys")}
   <header class="static-list-head jr-head">
-    <p class="static-kicker">{esc(display_name())} journeys</p>
+    <p class="static-kicker"><a href="{BASE_URL}/">← all events</a> · journeys</p>
     <h1 class="static-title">A day out, together</h1>
     <div class="static-intro"><p class="static-lead">{esc(lead)}</p></div>
   </header>
