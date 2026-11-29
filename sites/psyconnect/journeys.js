@@ -806,9 +806,8 @@
       `<label class="jr-field"><span>place <em>(optional)</em></span><input name="place" maxlength="120" autocomplete="off" placeholder="start typing — a café, a park, a pub…" value="${esc(editing ? editing.label : "")}"></label>` +
       `<ul class="jr-suggest" data-suggest hidden></ul>` +
       `<label class="jr-field jr-field-pc"><span>postcode <em>(optional)</em></span><input name="pc" maxlength="10" autocomplete="off" placeholder="e.g. E8 3PH" value="${esc(editing ? editing.pc || "" : "")}"></label>` +
-      (nearChips ? `<div class="jr-chips">${nearChips}</div>` : "") +
+      `<div class="jr-chips"><button type="button" class="jr-chip jr-chip-map" data-pick-map>📍 pick on the map</button>${nearChips}</div>` +
       `<p class="jr-pinned" data-pinned${editing && editing.ll ? "" : " hidden"}>📍 on the map</p>` +
-      `<p class="jr-hint">Pick a suggested place, or give a postcode, to put it on the map and in the travel times. Places are looked up at OpenStreetMap (photon.komoot.io) and postcodes at postcodes.io; what you add is only ever stored in your link.</p>` +
       `<input type="hidden" name="lat" value="${editing && editing.ll ? editing.ll[0] : ""}"><input type="hidden" name="lng" value="${editing && editing.ll ? editing.ll[1] : ""}">` +
       `<p class="jr-status" data-sheet-status></p>` +
       `<button type="submit" class="jr-cta" value="own">${editing ? "save" : "add to the day"}</button></div>` +
@@ -848,6 +847,22 @@
       if (e && e.ll) {
         setPlace("near " + (e.p || e.t), "", e.ll);
       }
+      return;
+    }
+    if (t.closest("[data-pick-map]")) {
+      // somewhere with no address: a spot in a park, a corner of the heath
+      const f = sheet.querySelector("form");
+      const cur = f.lat.value && f.lng.value ? [+f.lat.value, +f.lng.value] : null;
+      const nearby = ordered().find((v) => v.ll);
+      openPinPicker({
+        title: "where is it?",
+        text: "Tap the map where you'll be (or search), then drag the pin to fine-tune.",
+        current: cur,
+        start: nearby ? nearby.ll : null,
+        onSave: (ll) => setPlace(null, null, ll),
+        onReset: cur ? () => setPlace(null, null, null) : null,
+      });
+      count("own-pin-open");
       return;
     }
     const sug = t.closest("[data-place]");
@@ -984,39 +999,37 @@
   document.body.appendChild(pinSheet);
   let pinMap = null;
   let pinMarker = null;
-  let pinIndex = -1;
   let pinFound = [];
   let pinTimer = 0;
 
-  function openPinSheet(i) {
-    const s = plan.stops[i];
-    const e = s && POOL.get(s.id);
-    if (!e) return;
-    pinIndex = i;
+  // ctx: {title, text, placeholder, start, current, ref, refLabel, resetLabel, onSave(ll), onReset()}
+  let pinCtx = null;
+
+  function openPinPicker(ctx) {
+    pinCtx = ctx;
     pinSheet.innerHTML =
       `<div class="jr-sheet-in">` +
-      `<header class="jr-sheet-head"><h2>where are you meeting?</h2><button type="button" class="jr-x jr-close" data-close aria-label="close">×</button></header>` +
-      `<p class="jr-hint"><strong>${esc(e.t)}</strong> is listed at ${esc(e.p || "an unclear spot")}. Tap the map where the group will actually meet (or search), then drag the pin to fine-tune. It's saved in your link only.</p>` +
-      `<label class="jr-field"><span>search <em>(optional)</em></span><input data-pin-q autocomplete="off" placeholder="e.g. Parliament Hill, Kenwood House…"></label>` +
+      `<header class="jr-sheet-head"><h2>${esc(ctx.title)}</h2><button type="button" class="jr-x jr-close" data-close aria-label="close">×</button></header>` +
+      `<p class="jr-hint">${ctx.text}</p>` +
+      `<label class="jr-field"><span>search <em>(optional)</em></span><input data-pin-q autocomplete="off" placeholder="${esc(ctx.placeholder || "a park, a street, a landmark…")}"></label>` +
       `<ul class="jr-suggest" data-pin-suggest hidden></ul>` +
       `<div class="jr-pin-map" id="jr-pin-map"></div>` +
       `<div class="jr-pin-actions"><button type="button" class="jr-cta" data-pin-save disabled>use this spot</button>` +
-      (s.ll ? `<button type="button" class="jr-btn" data-pin-reset>back to the listed location</button>` : "") +
+      (ctx.onReset ? `<button type="button" class="jr-btn" data-pin-reset>${esc(ctx.resetLabel || "remove the pin")}</button>` : "") +
       `</div></div>`;
     pinSheet.showModal();
-    count("pin-open");
-    const start = s.ll || e.ll;
+    const start = ctx.current || ctx.start;
     withLeaflet(
       () => {
         if (pinMap) pinMap.remove();
         pinMap = window.L.map("jr-pin-map", { scrollWheelZoom: true }).setView(start || [51.5072, -0.1276], start ? 15 : 11, { animate: false });
         tileLayer().addTo(pinMap);
         pinMarker = null;
-        if (s.ll) placePin(s.ll);
-        else if (e.ll) {
-          // where the listing points, for reference
-          window.L.circleMarker(e.ll, { radius: 7, color: "#8a5f14", weight: 2, fillOpacity: 0.15 })
-            .bindTooltip("listed here", { direction: "top" })
+        if (ctx.current) placePin(ctx.current);
+        else if (ctx.ref) {
+          // what the map was going on before, for reference
+          window.L.circleMarker(ctx.ref, { radius: 7, color: "#8a5f14", weight: 2, fillOpacity: 0.15 })
+            .bindTooltip(ctx.refLabel || "", { direction: "top" })
             .addTo(pinMap);
         }
         pinMap.on("click", (ev) => placePin([ev.latlng.lat, ev.latlng.lng]));
@@ -1024,6 +1037,34 @@
       },
       () => (document.getElementById("jr-pin-map").innerHTML = '<p class="jr-hint">the map wouldn\'t load — try again later.</p>')
     );
+  }
+
+  // an event's real meeting point
+  function openPinSheet(i) {
+    const s = plan.stops[i];
+    const e = s && POOL.get(s.id);
+    if (!e) return;
+    count("pin-open");
+    openPinPicker({
+      title: "where are you meeting?",
+      text: `<strong>${esc(e.t)}</strong> is listed at ${esc(e.p || "an unclear spot")}. Tap the map where the group will actually meet (or search), then drag the pin to fine-tune.`,
+      placeholder: "e.g. Parliament Hill, Kenwood House…",
+      current: s.ll,
+      start: e.ll,
+      ref: e.ll,
+      refLabel: "listed here",
+      resetLabel: "back to the listed location",
+      onSave: (ll) => {
+        s.ll = ll;
+        save("pin-set");
+      },
+      onReset: s.ll
+        ? () => {
+            s.ll = null;
+            save("pin-reset");
+          }
+        : null,
+    });
   }
 
   function placePin(ll) {
@@ -1049,16 +1090,16 @@
       pinSheet.querySelector("[data-pin-suggest]").hidden = true;
       return;
     }
-    const stop = plan.stops[pinIndex];
-    if (t.closest("[data-pin-save]") && pinMarker && stop) {
+    if (!pinCtx) return;
+    if (t.closest("[data-pin-save]") && pinMarker) {
       const p = pinMarker.getLatLng();
-      stop.ll = [+p.lat.toFixed(5), +p.lng.toFixed(5)];
+      const ctx = pinCtx;
       pinSheet.close();
-      save("pin-set");
-    } else if (t.closest("[data-pin-reset]") && stop) {
-      stop.ll = null;
+      ctx.onSave([+p.lat.toFixed(5), +p.lng.toFixed(5)]);
+    } else if (t.closest("[data-pin-reset]") && pinCtx.onReset) {
+      const ctx = pinCtx;
       pinSheet.close();
-      save("pin-reset");
+      ctx.onReset();
     }
   });
 
