@@ -401,6 +401,30 @@ input.jr-plan-name:focus {
   color: var(--peach);
 }
 
+/* a gathering we couldn't pin */
+.jr-flag {
+  margin: 0.45rem 0 0;
+  padding: 0.45rem 0.65rem;
+  border-radius: 10px;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--ink);
+  background: color-mix(in srgb, #c4622d 13%, transparent);
+  border: 1px solid color-mix(in srgb, #c4622d 35%, transparent);
+}
+
+.jr-flag-btn {
+  font: inherit;
+  font-weight: 600;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--peach);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
 .jr-pin-map {
   height: min(52vh, 420px);
   margin-top: 0.8rem;

@@ -6,11 +6,15 @@ those events were missing from the map. This fills them in, best first:
 
 1. a place we already know — the same venue + address on any row that has
    coordinates (another source's copy, or an earlier run's lookup), so a
-   weekly class is looked up once, not every run;
+   weekly class is looked up once, not every run; failing that, a row that
+   names the same venue in other words ("St Mary's Hornsey Rise" is "St
+   Mary's Church Hornsey rise n19 3ad" on another source);
 2. a full UK postcode, via postcodes.io (free, no key, bulk);
 3. the venue and address, via OpenStreetMap's Nominatim, held to Greater
    London — a street or a venue name usually lands within a few hundred
-   metres;
+   metres; last, the street on its own, where a street London has several
+   of is settled by a place name the listing gives ("Spirelight Studios
+   Islington, Parkhurst Road" is the Parkhurst Road in Islington);
 4. the postcode district alone ("London E5"), at its centroid — rough, but
    on the right side of town.
 
@@ -120,9 +124,15 @@ def geocode_events(
     how: dict[str, int] = {"known": 0, "postcode": 0, "nominatim": 0, "district": 0}
 
     pending = []
+    worded = [(_words(k), ll) for k, ll in places.items()]
     for key in by_key:
         if key in places:
             found[key] = places[key]
+            how["known"] += 1
+            continue
+        hit = _same_venue(by_key[key][0].location, worded)
+        if hit:
+            found[key] = hit
             how["known"] += 1
         else:
             pending.append(key)
@@ -152,7 +162,7 @@ def geocode_events(
                 break
             budget -= 1
             try:
-                hit = _nominatim(session, query)
+                hit = _nominatim(session, query, _hints(loc, query))
             except NominatimRefused as refused:
                 # retrying a service that has turned us away is how a block
                 # becomes a ban; the next run tries again
@@ -214,7 +224,8 @@ def _district(loc: Location) -> str | None:
 
 def _queries(loc: Location) -> list[str]:
     """Nominatim queries, most specific first: venue with address, then the
-    address alone (venue names OSM doesn't know sink the whole query)."""
+    address alone (venue names OSM doesn't know sink the whole query), then
+    the street on its own."""
     address = _tidy(loc.address)
     venue = (loc.venue_name or "").strip()
     out = []
@@ -222,7 +233,47 @@ def _queries(loc: Location) -> list[str]:
         out.append(f"{venue}, {address}" if address else venue)
     if address:
         out.append(address)
+    street = _STREET_RE.search(f"{venue}, {loc.address or ''}")
+    if street:
+        out.append(f"{street.group(1)}, London")
     return [q for q in dict.fromkeys(out) if _is_specific(Location(address=q))]
+
+
+# a street name as listings write it: capitalised words ending in a road word
+_STREET_RE = re.compile(
+    r"\b([A-Z][\w'’]*(?:\s[A-Z][\w'’]*)*\s(?:Road|Street|Lane|Grove|Square|Terrace|Place|"
+    r"Avenue|Hill|Rise|Gardens|Way|Row|Walk|Mews|Yard|Close|Park))\b"
+)
+# words that say nothing about which place is meant
+_STOPWORDS = {
+    "london", "uk", "united", "kingdom", "england", "the", "and", "of", "at", "in",
+    "a", "on", "studio", "studios", "centre", "center", "hall", "room", "house",
+    "road", "street", "lane", "space", "venue", "tbc", "tba", "near", "st",
+    "church", "beautiful", "community", "unit",
+}
+
+
+def _words(text: str | None) -> set[str]:
+    text = (text or "").lower().replace("’", "").replace("'", "")
+    return {w for w in re.findall(r"[a-z0-9]+", text) if w not in _STOPWORDS and len(w) > 1}
+
+
+def _same_venue(loc: Location, worded: list[tuple[set[str], tuple[float, float]]]) -> tuple[float, float] | None:
+    """A known place naming this venue in other words: every distinctive
+    word of the venue's name is in that place's venue and address. Needs
+    two such words, so "The Studio" never matches anything."""
+    vw = _words(loc.venue_name)
+    if len(vw) < 2:
+        return None
+    hits = [ll for words, ll in worded if vw <= words]
+    # the same name in two parts of town is two venues: no guess
+    return hits[0] if hits and _chained(hits) else None
+
+
+def _hints(loc: Location, query: str) -> set[str]:
+    """Place words in the listing the query itself leaves out ("islington"
+    when asking for Parkhurst Road), to pick between same-named streets."""
+    return _words(f"{loc.venue_name or ''} {loc.address or ''}") - _words(query)
 
 
 def _tidy(address: str | None) -> str:
@@ -278,7 +329,9 @@ class NominatimRefused(Exception):
     """403/429: we're blocked or too fast — stop asking for this run."""
 
 
-def _nominatim(session: requests.Session, query: str) -> tuple[float, float] | None:
+def _nominatim(
+    session: requests.Session, query: str, hints: set[str] | None = None
+) -> tuple[float, float] | None:
     global _last_nominatim
     wait = _last_nominatim + NOMINATIM_INTERVAL - time.monotonic()
     if wait > 0:
@@ -311,6 +364,16 @@ def _nominatim(session: requests.Session, query: str) -> tuple[float, float] | N
     if not hits:
         return None
     points = [(float(h["lat"]), float(h["lon"])) for h in hits]
+    if not _chained(points) and hints:
+        # several places by that name: keep those whose borough or
+        # neighbourhood the listing itself names
+        named = [
+            (float(h["lat"]), float(h["lon"]))
+            for h in hits
+            if hints & _words(h.get("display_name"))
+        ]
+        if named and _chained(named):
+            return named[0]
     if not _chained(points):
         logger.info("Nominatim: %r names more than one place, skipping", query)
         return None

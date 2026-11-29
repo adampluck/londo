@@ -144,7 +144,7 @@
   }
 
   function legText(leg) {
-    if (!leg) return "travel time unknown — check the venue";
+    if (!leg) return "travel time unknown — pin the meeting point to work it out";
     if (leg.mode === "walk") return `${leg.min} min walk · ${(leg.km * 1.3).toFixed(1)} km`;
     const dist = leg.km >= 2 ? `${Math.round(leg.km)} km away` : `${leg.km.toFixed(1)} km away`;
     return `~${leg.min} min by tube/bus · ${dist}`;
@@ -372,7 +372,8 @@
       ? ""
       : v.type === "e"
         ? `<div class="jr-tools"><button type="button" class="jr-tool" data-act="swap" data-i="${idx}">swap</button>` +
-          (v.ev && (!v.ev.pc || v.moved)
+          // (no place at all: the flag below carries the button)
+          (v.ev && (v.moved || (!v.ev.pc && v.ll))
             ? `<button type="button" class="jr-tool" data-act="pin" data-i="${idx}">${v.moved ? "move the meeting point" : "set the meeting point"}</button>`
             : "") +
           `<button type="button" class="jr-tool" data-act="remove" data-i="${idx}" aria-label="remove from the day">remove</button></div>`
@@ -389,7 +390,13 @@
     if (v.type === "e") {
       const e = v.ev;
       const meta = [e.p, e.pr].filter(Boolean).join(" · ");
-      const moved = v.moved ? `<p class="jr-moved">📍 meeting point set on the map</p>` : "";
+      const moved = v.moved
+        ? `<p class="jr-moved">📍 meeting point set on the map</p>`
+        : !v.ll
+          ? `<p class="jr-flag">📍 Not on the map — the listing doesn't say exactly where.` +
+            (passed ? "" : ` <button type="button" class="jr-flag-btn" data-act="pin" data-i="${idx}">set the meeting point</button>`) +
+            `</p>`
+          : "";
       return (
         `<li class="jr-stop jr-event"${v.pin ? ` data-pin="${v.pin}"` : ""}><p class="jr-time">${hm(v.start)}<span>${hm(v.end)}</span></p>` +
         `<span class="jr-node" aria-hidden="true">${v.pin || ""}</span><div class="jr-card">${thumbHtml(v)}<div class="jr-body">` +

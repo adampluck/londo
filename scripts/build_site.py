@@ -5482,7 +5482,7 @@ def _journey_hm(dt: datetime) -> str:
 
 def journey_leg_text(leg) -> str:
     if not leg:
-        return "travel time unknown — check the venue"
+        return "travel time unknown — pin the meeting point to work it out"
     mode, minutes, km = leg
     dist = f"{km * 1.3:.1f} km" if mode == "walk" else f"{km:.0f} km away" if km >= 2 else f"{km:.1f} km away"
     return f"{minutes} min walk · {dist}" if mode == "walk" else f"~{minutes} min by tube/bus · {dist}"
