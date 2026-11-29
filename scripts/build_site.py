@@ -5728,11 +5728,13 @@ def journeys_index_page() -> str:
     <h1 class="static-title">A day out, together</h1>
     <div class="static-intro"><p class="static-lead">{esc(lead)}</p></div>
   </header>
+  <section class="jr-mine" id="jr-mine" hidden></section>
   {journey_start_own_html()}
   <h2 class="jr-section-title">or start from a suggested day</h2>
   {grid}
   {_JOURNEY_HOW}
-  <p class="static-back"><a href="{BASE_URL}/">← all of {esc(display_name())}</a></p>"""
+  <p class="static-back"><a href="{BASE_URL}/">← all of {esc(display_name())}</a></p>
+  <script src="../journeys.js?v={JOURNEY_ASSET_V.get("journeys.js", "")}" defer></script>"""
     title = "Plan a day out together in London"
     return page(
         f"{title} — {display_name()} journeys",

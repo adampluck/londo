@@ -11,6 +11,49 @@
 
 (() => {
   "use strict";
+  // ---------- your journeys: the links you've made, kept on this device ----------
+
+  const MINE_KEY = "jr-mine";
+  function readMine() {
+    try {
+      const list = JSON.parse(localStorage.getItem(MINE_KEY) || "[]");
+      return Array.isArray(list) ? list : [];
+    } catch (_) {
+      return [];
+    }
+  }
+  function rememberMine(item) {
+    try {
+      const list = readMine().filter((x) => x.u !== item.u);
+      list.unshift(item);
+      localStorage.setItem(MINE_KEY, JSON.stringify(list.slice(0, 20)));
+    } catch (_) {}
+  }
+
+  const mineEl = document.getElementById("jr-mine");
+  if (mineEl) {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date());
+    const esc0 = (t) => String(t == null ? "" : t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+    const upcoming = readMine().filter((x) => x.d >= today);
+    const gone = /[?&]gone=1\b/.test(location.search);
+    if (upcoming.length || gone) {
+      mineEl.innerHTML =
+        (gone ? `<p class="jr-note">That journey link has expired or doesn't exist — start a new one below.</p>` : "") +
+        (upcoming.length
+          ? `<h2 class="jr-section-title">your journeys</h2><ul class="jr-mine-list">` +
+            upcoming
+              .map(
+                (x) =>
+                  `<li><a href="${esc0(x.u)}"><strong>${esc0(x.n || "A day together")}</strong>` +
+                  `<span>${esc0(x.l)}</span></a></li>`
+              )
+              .join("") +
+            `</ul><p class="jr-hint">Links you've made on this device.</p>`
+          : "");
+      mineEl.hidden = false;
+    }
+  }
+
   const dataEl = document.getElementById("journey-data");
   const root = document.getElementById("journey");
   if (!dataEl || !root) return;
@@ -214,7 +257,62 @@
 
   function updateWhatsapp() {
     const wa = root.querySelector('[data-act="whatsapp"]');
-    if (wa) wa.href = "https://wa.me/?text=" + enc(shareText() + "\n" + shareUrl());
+    if (wa) wa.href = "https://wa.me/?text=" + enc(shareText() + "\n" + linkUrl());
+    // a link made for an earlier version of the plan no longer matches it
+    const box = root.querySelector("[data-sharebox]");
+    if (box && (!short || short.frag !== encode(plan))) render();
+  }
+
+  // ---------- short links (workers/journeys, on psyconnect.london/j/) ----------
+
+  let short = null; // {frag, url} for the plan as it was when the link was made
+  let making = false;
+
+  function linkUrl() {
+    return short && short.frag === encode(plan) ? short.url : shareUrl();
+  }
+
+  function shareBoxHtml() {
+    const ready = short && short.frag === encode(plan);
+    if (!ready) {
+      return (
+        `<div class="jr-actions"><button type="button" class="jr-cta" data-act="link"${making ? " disabled" : ""}>` +
+        `${making ? "making your link…" : "send it to your people"}</button></div>`
+      );
+    }
+    return (
+      `<div class="jr-sharebox" data-sharebox><p class="jr-label">your link</p>` +
+      `<div class="jr-linkrow"><input class="jr-link" readonly value="${esc(short.url)}" aria-label="your journey's link" data-select>` +
+      `<button type="button" class="jr-btn" data-act="copy">copy</button></div>` +
+      `<div class="jr-actions">` +
+      (navigator.share ? `<button type="button" class="jr-cta" data-act="share">share…</button>` : "") +
+      `<a class="jr-btn" data-act="whatsapp" href="#" target="_blank" rel="noopener">WhatsApp</a></div>` +
+      `<p class="jr-hint">Anyone with the link sees this plan. Change anything and you'll get a new one. It's also kept under "your journeys" on this device.</p></div>`
+    );
+  }
+
+  async function makeLink() {
+    if (making) return;
+    making = true;
+    render();
+    const frag = encode(plan);
+    let url = null;
+    try {
+      const r = await fetch(`${DATA.base}/j/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ frag }),
+      });
+      if (r.ok) url = (await r.json()).url || null;
+    } catch (_) {}
+    making = false;
+    // no short-link service (or it failed): the long link still works
+    short = { frag, url: url || shareUrl() };
+    count(url ? "link-short" : "link-long");
+    rememberMine({ u: short.url, n: plan.name, d: DAY, l: DATA.label, t: Date.now() });
+    render();
+    const input = root.querySelector("[data-select]");
+    if (input) input.select();
   }
 
   // ---------- rendering ----------
@@ -429,11 +527,7 @@
       (wide ? pathHtml(views) : tabs + (mode === "path" ? pathHtml(views) : `<div class="jr-map" id="jr-map"></div><ol class="jr-map-key">${mapKey(views)}</ol>`)) +
       (passed
         ? ""
-        : `<div class="jr-actions">` +
-          `<button type="button" class="jr-cta" data-act="share">send it to your people</button>` +
-          `<a class="jr-btn" data-act="whatsapp" href="#" target="_blank" rel="noopener">WhatsApp</a>` +
-          `<button type="button" class="jr-btn" data-act="copy">copy link</button></div>` +
-          `<p class="jr-status" id="jr-status" role="status" aria-live="polite"></p>`) +
+        : shareBoxHtml() + `<p class="jr-status" id="jr-status" role="status" aria-live="polite"></p>`) +
       bookHtml(views) +
       altsHtml();
     root.innerHTML = wide
@@ -569,10 +663,10 @@
 
   async function copyLink() {
     try {
-      await navigator.clipboard.writeText(shareUrl());
+      await navigator.clipboard.writeText(linkUrl());
       status("link copied — paste it to your friends");
     } catch (_) {
-      window.prompt("copy this link", shareUrl());
+      window.prompt("copy this link", linkUrl());
     }
   }
 
@@ -580,7 +674,7 @@
     count("share");
     if (navigator.share) {
       try {
-        await navigator.share({ title: plan.name || `A day together, ${DATA.label}`, text: shareText(), url: shareUrl() });
+        await navigator.share({ title: plan.name || `A day together, ${DATA.label}`, text: shareText(), url: linkUrl() });
         return;
       } catch (e) {
         if (e && e.name === "AbortError") return;
@@ -1027,6 +1121,8 @@
     } else if (act === "blank") {
       plan = { ...plan, stops: [] };
       save("blank");
+    } else if (act === "link") {
+      makeLink();
     } else if (act === "share") {
       share();
     } else if (act === "copy") {

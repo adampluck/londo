@@ -655,6 +655,81 @@ input.jr-plan-name:focus {
   color: var(--peach);
 }
 
+/* the link, once made */
+.jr-sharebox {
+  margin: 1.6rem 0 0.3rem;
+  padding: 1rem 1.1rem;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--peach) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--peach) 25%, transparent);
+}
+
+.jr-sharebox .jr-actions {
+  margin: 0.7rem 0 0;
+}
+
+.jr-linkrow {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.jr-link {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  padding: 0.55rem 0.8rem;
+  border-radius: 12px;
+  border: 1px solid var(--edge-soft);
+  background: var(--surface-solid);
+  color: var(--peach);
+}
+
+/* your journeys, on /journeys/ */
+.jr-mine {
+  margin: 1rem 0 0;
+}
+
+.jr-mine .jr-section-title {
+  margin-top: 0.4rem;
+}
+
+.jr-mine-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0.6rem;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jr-mine-list a {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.8rem 1rem;
+  border-radius: 16px;
+  border: 1px solid var(--card-edge);
+  background: var(--card);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.jr-mine-list a:hover {
+  border-color: var(--peach);
+}
+
+.jr-mine-list strong {
+  font-family: var(--display);
+  font-weight: 600;
+}
+
+.jr-mine-list span {
+  font-size: 0.84rem;
+  color: var(--gold);
+}
+
 .jr-status {
   min-height: 1.2em;
   margin: 0.2rem 0 0;
@@ -1272,4 +1347,8 @@ input.jr-plan-name:focus {
   .jr-actions .jr-cta {
     width: 100%;
   }
+}
+
+.jr-mine .jr-note + .jr-section-title {
+  margin-top: 1.4rem;
 }

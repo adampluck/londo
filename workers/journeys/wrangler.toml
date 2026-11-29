@@ -1,0 +1,24 @@
+name = "psyconnect-journeys"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+# Short links live on the site's own domain: psyconnect.london/j/<id>.
+# The zone is proxied by Cloudflare (GitHub Pages behind it), so a route
+# sends just this path to the Worker and everything else on to Pages.
+routes = [
+  { pattern = "psyconnect.london/j/*", zone_name = "psyconnect.london" },
+]
+
+# short id -> plan fragment. Create once with
+#   npx wrangler kv namespace create JOURNEYS
+# and paste the printed id here.
+[[kv_namespaces]]
+binding = "JOURNEYS"
+id = "PASTE_KV_NAMESPACE_ID"
+
+# 20 new links per minute per IP (the binding only takes 10s or 60s).
+[[unsafe.bindings]]
+name = "JOURNEY_RL"
+type = "ratelimit"
+namespace_id = "1003"
+simple = { limit = 20, period = 60 }
