@@ -24,6 +24,15 @@
   border-color: var(--peach);
 }
 
+/* a named day's date, under its name */
+.jr-date {
+  margin: 0.3rem 0 0;
+  font-family: var(--display);
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--gold);
+}
+
 .jr-note {
   margin: 0.8rem 0 0;
   padding: 0.7rem 1rem;

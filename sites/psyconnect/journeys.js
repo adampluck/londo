@@ -376,12 +376,24 @@
     );
   }
 
+  // a named day takes the page's heading, with its date under it
+  const titleEl = document.getElementById("jr-title");
+  const dateEl = document.getElementById("jr-date");
+  const defaultTitle = titleEl ? titleEl.textContent : "";
+  const defaultDocTitle = document.title;
+  function updateHeading() {
+    if (!titleEl) return;
+    titleEl.textContent = plan.name || defaultTitle;
+    if (dateEl) dateEl.hidden = !plan.name;
+    document.title = plan.name ? `${plan.name} · ${DATA.label}` : defaultDocTitle;
+  }
+
   function render() {
+    updateHeading();
     const views = ordered();
     const title = plan.name || `A day together, ${DATA.label}`;
     const head = sharedView
-      ? (plan.name ? `<h2 class="jr-plan-name">${esc(plan.name)}</h2>` : "") +
-        (passed
+      ? (passed
           ? ""
           : `<p class="jr-shared-note">Someone's shared this day with you. Book your places from the list below — or swap anything to make your own version and send it back.</p>`)
       : passed
@@ -929,6 +941,7 @@
       // that a render would replace mid-click
       plan.name = t.value.trim().slice(0, 60);
       save("rename", false);
+      updateHeading();
     }
   });
 

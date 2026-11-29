@@ -5616,7 +5616,8 @@ def journey_day_page(day: date) -> str:
     body = f"""
   <header class="static-list-head jr-head">
     <p class="static-kicker"><a href="{BASE_URL}/">← all events</a> · <a href="{journeys_url()}">journeys</a> · {esc(label)}</p>
-    <h1 class="static-title">A day together, {esc(label)}</h1>
+    <h1 class="static-title" id="jr-title">A day together, {esc(label)}</h1>
+    <p class="jr-date" id="jr-date" hidden>{esc(label)}</p>
     <div class="static-intro"><p class="static-lead">{esc(lead)}</p></div>
     {stale}
   </header>
