@@ -14,8 +14,10 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import hashlib
 import html
 import json
+import math
 import re
 import shutil
 import statistics
@@ -2921,6 +2923,9 @@ def seo_nav_html() -> str:
         for which in WHEN_PAGES:
             parts.append('<span class="seo-sep" aria-hidden="true">·</span>')
             parts.append(f'<a href="{BASE_URL}/{which}/">{which.replace("-", " ")}</a>')
+    if _journeys_on():
+        parts.append('<span class="seo-sep" aria-hidden="true">·</span>')
+        parts.append(f'<a href="{journeys_url()}">journeys</a>')
     # a season's page from a few weeks before it, while people search
     if _season_pages_on():
         for slug_, spec in SEASONS.items():
@@ -4110,7 +4115,20 @@ def event_actions_html(event: dict) -> str:
         f'data-url="{esc(share_url(event, "link"))}" '
         'data-goatcounter-click="share/link">Copy link</button>'
         "</div></details>"
-        "</div>" + _ACTIONS_SCRIPT
+        + journey_action_html(event)
+        + "</div>" + _ACTIONS_SCRIPT
+    )
+
+
+def journey_action_html(event: dict) -> str:
+    """"Plan a day around this", on a weekend gathering's page."""
+    href = JOURNEY_ANCHOR.get((event["source"], event["source_id"]))
+    if not href:
+        return ""
+    return (
+        f'<a class="static-act static-journey" href="{esc(href)}" '
+        'data-goatcounter-click="journeys/from-event">'
+        '<span class="static-act-icon" aria-hidden="true">✦</span>Plan a day around this</a>'
     )
 
 
@@ -4926,6 +4944,24 @@ _WHEN_SCRIPT = """<script>
 </script>"""
 
 
+def journey_promo_html() -> str:
+    """This weekend's page points at its days' suggested journeys."""
+    if not _journeys_on():
+        return ""
+    today = datetime.now(LONDON).date()
+    days = [d for d in sorted(JOURNEY_PLANS) if today <= d <= today + timedelta(days=6) and JOURNEY_PLANS[d]]
+    if not days:
+        return ""
+    links = " · ".join(
+        f'<a href="{journey_day_url(d)}" data-goatcounter-click="journeys/from-weekend">{d:%A}: {esc(JOURNEY_PLANS[d][0]["title"])}</a>'
+        for d in days
+    )
+    return (
+        '<aside class="jr-promo"><p class="jr-promo-kicker">spend the day together</p>'
+        f'<p class="jr-promo-links">{links}</p></aside>'
+    )
+
+
 def when_page(which: str, events: list[dict]) -> str:
     now = datetime.now(LONDON)
     today = now.date()
@@ -5004,6 +5040,7 @@ def when_page(which: str, events: list[dict]) -> str:
     <p class="static-venue-facts" id="when-stale" data-until="{until.isoformat()}" hidden>
       This list was for {esc(until.strftime("%A %-d %B"))}. <a href="{BASE_URL}/?day=today">See what's on today →</a></p>
   </header>
+  {journey_promo_html() if which == "this-weekend" else ""}
   <div class="static-when">{groups}</div>
   {explore_html()}
   <p class="static-back">
@@ -5022,6 +5059,598 @@ def when_page(which: str, events: list[dict]) -> str:
         map_href=home_view_url(None, on_map=True),
         signup=signup_script("..", "tonight" if which == "tonight" else "home"),
         markdown=when_markdown(seo_title, canonical, lead, days),
+    )
+
+
+# ---------- Journeys: a day out together across gatherings ----------
+# psyconnect only (features.journeys). Each weekend day gets a page at
+# /journeys/<date>/ suggesting a chain of gatherings that fit one day and sit
+# near each other. journeys.js (in the site overlay) turns that page into an
+# editor: swap events, add your own stops (lunch, a café, a garden), name
+# who's coming, and share.
+#
+# The plan travels in the URL *fragment* (#d=…&s=…), which browsers never
+# send to a server: shared plans need no database, and an address typed into
+# a custom stop never reaches our logs. Events are named by journey_id, not
+# by slug — a recurring event's bare slug rolls on to its next date.
+#
+# Fragment format (journeys.js parses and writes the same):
+#   d=YYYY-MM-DD             the day
+#   n=<name>                 optional plan name (percent-encoded)
+#   w=<name>,<name>          optional who's coming (each percent-encoded)
+#   s=<stop>,<stop>          stops; "e<id>" = an event, "c<f>;<f>;…" = your
+#                            own stop: HHMM;minutes;name;place label;lat;lng,
+#                            each field percent-encoded (so "," and ";" in a
+#                            name can't split it)
+
+JOURNEY_MAX_MINUTES = 5 * 60  # longer is a training or a course, not a stop
+JOURNEY_MIN_MINUTES = 30
+JOURNEY_BUFFER = 10  # minutes to spare on top of the travel estimate
+JOURNEY_UNKNOWN_TRAVEL = 30  # either end has no location
+JOURNEY_PAST_DAYS = 30  # shared links to a past day keep rendering this long
+JOURNEY_POOL: dict[date, list[dict]] = {}
+JOURNEY_PLANS: dict[date, list[dict]] = {}
+# event key -> the fragment of the best day built around it ("plan a day
+# around this" on its page)
+JOURNEY_ANCHOR: dict[tuple[str, str], str] = {}
+
+
+def _journeys_on() -> bool:
+    return bool((SITE_JSON.get("features") or {}).get("journeys"))
+
+
+def journeys_url() -> str:
+    return f"{BASE_URL}/journeys/"
+
+
+def journey_day_url(day: date) -> str:
+    return f"{BASE_URL}/journeys/{day.isoformat()}/"
+
+
+def journey_id(event: dict) -> str:
+    """Short and stable across builds, unlike a series' slug."""
+    key = f"{event['source']}:{event['source_id']}".encode()
+    return hashlib.sha1(key).hexdigest()[:7]
+
+
+def _journey_end(event: dict) -> datetime:
+    return _ends_at(event).astimezone(LONDON)
+
+
+def journey_eligible(event: dict) -> bool:
+    """A gathering you could fit into a day with others: on a weekend, with
+    a real end time, between half an hour and five hours, over by midnight."""
+    if event.get("is_all_day") or not event.get("start_at") or not event.get("end_at"):
+        return False
+    start, end = _start_london(event), _journey_end(event)
+    minutes = (end - start).total_seconds() / 60
+    return (
+        start.weekday() >= 5
+        and start.hour >= 7
+        and end.date() == start.date()
+        and JOURNEY_MIN_MINUTES <= minutes <= JOURNEY_MAX_MINUTES
+    )
+
+
+def _journey_loc(event: dict) -> tuple[float, float] | None:
+    lat, lng = event.get("latitude"), event.get("longitude")
+    if lat is None or lng is None:
+        return None
+    return (float(lat), float(lng))
+
+
+def journey_km(a: tuple[float, float], b: tuple[float, float]) -> float:
+    """Straight-line km (haversine)."""
+    la1, lo1, la2, lo2 = map(math.radians, (*a, *b))
+    h = (
+        math.sin((la2 - la1) / 2) ** 2
+        + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    )
+    return 2 * 6371 * math.asin(math.sqrt(h))
+
+
+def journey_travel(a, b) -> tuple[str, int, float] | None:
+    """(mode, minutes, km) between two places, or None if either is unknown.
+
+    Mirror of travel() in sites/psyconnect/journeys.js — keep the two in
+    step. Streets run ~1.3x the straight line. Walk (4.8km/h) when that's
+    20 minutes or less; otherwise public transport at ~18km/h of street
+    distance plus 10 minutes of reaching it and waiting."""
+    if not a or not b:
+        return None
+    km = journey_km(a, b)
+    street = km * 1.3
+    walk = round(street / 4.8 * 60)
+    if walk <= 20:
+        return ("walk", max(walk, 2), km)
+    return ("transit", round(10 + street / 18 * 60), km)
+
+
+def _journey_kind(event: dict) -> str:
+    """A word or two for what it is: its first practice, else its first topic."""
+    for p in EVENT_PRACTICES.get((event["source"], event["source_id"]), []):
+        return PRACTICES[p].get("chip") or PRACTICES[p]["label"]
+    topics = event.get("topics") or []
+    return topics[0] if topics else "gathering"
+
+
+# men's / women's circles: fine to swap in, wrong to suggest to a group
+_JOURNEY_GENDERED_RE = re.compile(
+    r"\b(men|women|man|woman|ladies|male|female|sisters?|brothers?|sapphic|"
+    r"lesbians?|queer women|womxn|divine feminine|divine masculine|"
+    r"sisterhood|brotherhood)(['’]s)?\b",
+    re.I,
+)
+# a circle for everyone that happens to name both
+_JOURNEY_MIXED_RE = re.compile(r"\b(men and women|women and men|all genders)\b", re.I)
+
+
+def journey_suggestable(event: dict) -> bool:
+    title = event.get("title") or ""
+    return bool(_JOURNEY_MIXED_RE.search(title)) or not _JOURNEY_GENDERED_RE.search(title)
+
+
+def _journey_fits(a: dict, b: dict) -> bool:
+    """b can follow a, travel and a little slack included."""
+    leg = journey_travel(_journey_loc(a), _journey_loc(b))
+    need = (leg[1] if leg else JOURNEY_UNKNOWN_TRAVEL) + JOURNEY_BUFFER
+    return _start_london(b) >= _journey_end(a) + timedelta(minutes=need)
+
+
+def _journey_slot(event: dict) -> str:
+    h = _start_london(event).hour
+    return "morning" if h < 12 else "afternoon" if h < EVENING else "evening"
+
+
+def journey_score(chain: list[dict]) -> float:
+    """Good gatherings, spread across the day, near each other, not three
+    of the same thing, without hours of standing about."""
+    score = 0.0
+    seen: set[str] = set()
+    for e in chain:
+        q = e.get("quality_score")
+        score += 50 if q is None else q
+        if not _journey_loc(e):
+            score -= 15
+        kind = _journey_kind(e)
+        if kind in seen:
+            score -= 25
+        seen.add(kind)
+    score += 12 * len({_journey_slot(e) for e in chain})
+    for a, b in zip(chain, chain[1:]):
+        leg = journey_travel(_journey_loc(a), _journey_loc(b))
+        if leg:
+            score -= leg[2] * 3
+        idle = (_start_london(b) - _journey_end(a)).total_seconds() / 60 - (
+            leg[1] if leg else JOURNEY_UNKNOWN_TRAVEL
+        )
+        if idle > 120:
+            score -= (idle - 120) * 0.2
+    return score
+
+
+def journey_chains(pool: list[dict]) -> list[list[dict]]:
+    """Every run of 2-3 gatherings that fit one after another, best first."""
+    ordered = sorted(pool, key=_start_london)
+    found: list[tuple[float, list[dict]]] = []
+
+    def grow(chain: list[dict], start: int) -> None:
+        if len(chain) >= 2:
+            found.append((journey_score(chain), chain))
+        if len(chain) == 3:
+            return
+        for i in range(start, len(ordered)):
+            if not chain or _journey_fits(chain[-1], ordered[i]):
+                grow([*chain, ordered[i]], i + 1)
+
+    grow([], 0)
+    found.sort(key=lambda sc: -sc[0])
+    return [c for _, c in found]
+
+
+def _round_up(dt: datetime, minutes: int = 15) -> datetime:
+    extra = (-dt.minute) % minutes
+    return (dt + timedelta(minutes=extra)).replace(second=0, microsecond=0)
+
+
+def journey_stops(chain: list[dict]) -> list[dict]:
+    """The chain as stops, with an hour for lunch together wherever a gap
+    holds one around midday — your own stops, shown off from the start."""
+    stops: list[dict] = []
+    for i, e in enumerate(chain):
+        if i:
+            a = chain[i - 1]
+            leg = journey_travel(_journey_loc(a), _journey_loc(e))
+            travel = leg[1] if leg else JOURNEY_UNKNOWN_TRAVEL
+            noon = _journey_end(a).replace(hour=12, minute=0, second=0, microsecond=0)
+            begin = _round_up(max(_journey_end(a) + timedelta(minutes=10), noon))
+            latest = _start_london(e) - timedelta(minutes=travel + JOURNEY_BUFFER)
+            if begin.hour < 14 and begin + timedelta(minutes=60) <= latest:
+                near = event_place(e) or event_place(a)
+                stops.append({
+                    "time": begin,
+                    "mins": 60,
+                    "name": "Lunch together",
+                    "label": f"somewhere near {near}" if near else "",
+                    "loc": None,
+                })
+        stops.append({"event": e})
+    return stops
+
+
+def journey_fragment(day: date, stops: list[dict]) -> str:
+    tokens = []
+    for s in stops:
+        if "event" in s:
+            tokens.append("e" + journey_id(s["event"]))
+            continue
+        loc = s.get("loc")
+        fields = [
+            s["time"].strftime("%H%M"), str(s["mins"]), s["name"], s.get("label") or "",
+            f"{loc[0]:.5f}" if loc else "", f"{loc[1]:.5f}" if loc else "",
+        ]
+        tokens.append("c" + ";".join(urllib.parse.quote(f, safe="") for f in fields))
+    return f"#d={day.isoformat()}&s={','.join(tokens)}"
+
+
+def journey_cost(chain: list[dict]) -> tuple[float, int]:
+    """(known ticket total, how many have no price)."""
+    total, unknown = 0.0, 0
+    for e in chain:
+        if e.get("is_free"):
+            continue
+        if e.get("price_min") is None or e["price_min"] >= PRICE_CEILING:
+            unknown += 1
+        else:
+            total += float(e["price_min"])
+    return total, unknown
+
+
+def journey_cost_text(chain: list[dict]) -> str:
+    total, unknown = journey_cost(chain)
+    text = "free" if not total and not unknown else (_pounds(total) if total else "")
+    if unknown:
+        text += (" + " if text else "") + f"{unknown} price{'s' if unknown > 1 else ''} to check"
+    return text
+
+
+def journey_title(chain: list[dict]) -> str:
+    return " → ".join(_journey_kind(e) for e in chain)
+
+
+def prepare_journeys(events: list[dict], past: list[dict]) -> None:
+    """Fill the pools, the suggested plans and the event pages' "plan a
+    day around this" links. Runs before the event pages are written."""
+    JOURNEY_POOL.clear()
+    JOURNEY_PLANS.clear()
+    JOURNEY_ANCHOR.clear()
+    today = datetime.now(LONDON).date()
+    seen: set[tuple[str, str]] = set()
+    for e in [*events, *past]:
+        key = (e["source"], e["source_id"])
+        if key in seen or not journey_eligible(e):
+            continue
+        day = _start_london(e).date()
+        if day < today - timedelta(days=JOURNEY_PAST_DAYS):
+            continue
+        seen.add(key)
+        JOURNEY_POOL.setdefault(day, []).append(e)
+    upcoming = {(e["source"], e["source_id"]) for e in events}
+    for day, pool in JOURNEY_POOL.items():
+        pool.sort(key=_start_london)
+        if day < today:
+            continue
+        live = [e for e in pool if (e["source"], e["source_id"]) in upcoming]
+        chains = journey_chains(live)
+        plans: list[list[dict]] = []
+        for c in (c for c in chains if all(journey_suggestable(e) for e in c)):
+            # the second suggestion shares nothing with the first
+            if not plans or not any(e in plans[0] for e in c):
+                plans.append(c)
+            if len(plans) == 2:
+                break
+        JOURNEY_PLANS[day] = [
+            {
+                "chain": c,
+                "title": journey_title(c),
+                "frag": journey_fragment(day, journey_stops(c)),
+                "cost": journey_cost_text(c),
+            }
+            for c in plans
+        ]
+        for e in live:
+            # the gathering itself may be anything; what's suggested
+            # around it follows the same rule as the day's suggestions
+            around = next(
+                (c for c in chains if e in c and all(x is e or journey_suggestable(x) for x in c)),
+                [e],
+            )
+            JOURNEY_ANCHOR[(e["source"], e["source_id"])] = (
+                journey_day_url(day) + journey_fragment(day, journey_stops(around))
+            )
+
+
+def journey_pool_item(event: dict) -> dict:
+    """What journeys.js needs of an event, in as few bytes as reads well."""
+    loc = _journey_loc(event)
+    if event.get("is_free"):
+        pm = 0
+    elif event.get("price_min") is None or event["price_min"] >= PRICE_CEILING:
+        pm = None
+    else:
+        pm = float(event["price_min"])
+    venue = clean_venue(event)
+    return {
+        "id": journey_id(event),
+        "t": event["title"],
+        "s": _start_london(event).isoformat(),
+        "e": _journey_end(event).isoformat(),
+        "ll": [round(loc[0], 5), round(loc[1], 5)] if loc else None,
+        "p": event_place(event),
+        "ad": tidy_address(event.get("address") or "", venue) if event.get("address") else "",
+        "a": event.get("area") or "",
+        "pr": fmt_price(event),
+        "pm": pm,
+        "k": _journey_kind(event),
+        "u": event_url(event),
+        "x": with_utm(event.get("source_url") or ""),
+        "img": thumb(event["image_url"], 160) if event.get("image_url") else "",
+    }
+
+
+def _journey_hm(dt: datetime) -> str:
+    return dt.strftime("%H:%M")
+
+
+def journey_leg_text(leg) -> str:
+    if not leg:
+        return "travel time unknown — check the venue"
+    mode, minutes, km = leg
+    dist = f"{km * 1.3:.1f} km" if mode == "walk" else f"{km:.0f} km away" if km >= 2 else f"{km:.1f} km away"
+    return f"{minutes} min walk · {dist}" if mode == "walk" else f"~{minutes} min by tube/bus · {dist}"
+
+
+def journey_path_html(stops: list[dict]) -> str:
+    """The journey as a path — the static, no-script version. journeys.js
+    renders the same classes with buttons added; keep the two alike."""
+    items = []
+    prev_loc = None
+    prev_place = ""
+    prev_vague = False
+    for s in stops:
+        e = s.get("event")
+        loc = _journey_loc(e) if e else s.get("loc")
+        if items:
+            # your own stop with no place: no travel to speak of
+            into = not e and not loc
+            leg = journey_travel(prev_loc, loc) if prev_loc and loc and not into else None
+            text = "" if into else (
+                (f"from {prev_place}: " if prev_vague and leg and prev_place else "")
+                + journey_leg_text(leg)
+            )
+            items.append(f'<li class="jr-leg"><span class="jr-leg-text">{esc(text)}</span></li>')
+        prev_vague = not e and not loc
+        if e:
+            start, end = _start_london(e), _journey_end(e)
+            img = (
+                f'<img class="jr-thumb" src="{esc(thumb(e["image_url"], 160))}" alt="" loading="lazy">'
+                if e.get("image_url") else '<span class="jr-thumb jr-thumb-none" aria-hidden="true"></span>'
+            )
+            meta = " · ".join(x for x in (event_place(e), fmt_price(e)) if x)
+            items.append(
+                f'<li class="jr-stop jr-event" data-slot="{_journey_slot(e)}">'
+                f'<p class="jr-time">{_journey_hm(start)}<span>{_journey_hm(end)}</span></p>'
+                '<span class="jr-node" aria-hidden="true"></span>'
+                f'<div class="jr-card">{img}<div class="jr-body">'
+                f'<p class="jr-kind">{esc(_journey_kind(e))}</p>'
+                f'<h3 class="jr-title"><a href="{esc(event_url(e))}">{esc(e["title"])}</a></h3>'
+                f'<p class="jr-meta">{esc(meta)}</p></div></div></li>'
+            )
+        else:
+            end = s["time"] + timedelta(minutes=s["mins"])
+            items.append(
+                '<li class="jr-stop jr-own">'
+                f'<p class="jr-time">{_journey_hm(s["time"])}<span>{_journey_hm(end)}</span></p>'
+                '<span class="jr-node" aria-hidden="true"></span>'
+                '<div class="jr-card"><span class="jr-thumb jr-thumb-own" aria-hidden="true"></span>'
+                '<div class="jr-body"><p class="jr-kind">your own stop</p>'
+                f'<h3 class="jr-title">{esc(s["name"])}</h3>'
+                f'<p class="jr-meta">{esc(s.get("label") or "")}</p></div></div></li>'
+            )
+        if loc:
+            prev_loc = loc
+            prev_place = event_place(e) if e else (s.get("label") or "")
+    return f'<ol class="jr-path">{"".join(items)}</ol>'
+
+
+def _journey_day_label(day: date) -> str:
+    return day.strftime("%A %-d %B")
+
+
+def journey_days_nav(current: date | None) -> str:
+    today = datetime.now(LONDON).date()
+    chips = []
+    for day in sorted(d for d in JOURNEY_PLANS if d >= today)[:8]:
+        here = day == current
+        current_attr = ' aria-current="page"' if here else ""
+        chips.append(
+            f'<a class="jr-day{" here" if here else ""}" href="{journey_day_url(day)}"'
+            f'{current_attr}>'
+            f'<span>{day:%a}</span><strong>{day.day}</strong><span>{day:%b}</span></a>'
+        )
+    if not chips:
+        return ""
+    return f'<nav class="jr-days" aria-label="weekend days">{"".join(chips)}</nav>'
+
+
+_JOURNEY_HOW = """
+  <section class="jr-how" aria-label="how journeys work">
+    <h2 class="jr-how-title">how it works</h2>
+    <ol>
+      <li><strong>Start from a suggestion</strong> — gatherings that fit one
+      day and sit close enough to get between.</li>
+      <li><strong>Make it yours</strong> — swap any event, add your own stops
+      (lunch, a café, a fire jam, an afternoon in someone's garden), and add
+      the names of who's coming.</li>
+      <li><strong>Send it round</strong> — the whole plan lives in the link.
+      Friends open it, add their name, and pass it on. Book each ticket from
+      the list, and put the day in your calendar in one go.</li>
+    </ol>
+  </section>"""
+
+
+def _carto_key() -> str:
+    """The map tiles' key, public like the anon key (config.js)."""
+    m = re.search(r'CARTO_API_KEY:\s*"([^"]*)"', SITE["config"].read_text())
+    return m.group(1) if m else ""
+
+
+def journey_data_json(day: date, pool: list[dict], plans: list[dict]) -> str:
+    data = {
+        "day": day.isoformat(),
+        "label": _journey_day_label(day),
+        "pool": [journey_pool_item(e) for e in pool],
+        "plans": [{"title": p["title"], "frag": p["frag"], "cost": p["cost"]} for p in plans],
+        "base": BASE_URL,
+        "tiles": SITE_JSON.get("mapTiles") or "light_all",
+        # London's UTC offset that day, for your own stops' calendar times
+        "tz": datetime(day.year, day.month, day.day, 12, tzinfo=LONDON).strftime("%z"),
+        "carto": _carto_key(),
+    }
+    # "</" must not appear inside a <script> block
+    return json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
+
+
+def journey_day_page(day: date) -> str:
+    pool = JOURNEY_POOL.get(day, [])
+    plans = JOURNEY_PLANS.get(day, [])
+    today = datetime.now(LONDON).date()
+    passed = day < today
+    label = _journey_day_label(day)
+    canonical = journey_day_url(day)
+    top = plans[0] if plans else None
+    if top:
+        chain = top["chain"]
+        kinds = ", ".join(_journey_kind(e) for e in chain[:-1]) + f" and {_journey_kind(chain[-1])}"
+        lead = (
+            f"{len(chain)} gatherings that fit into {label}, close enough to get "
+            f"between — {kinds}. Swap any of them, add your own stops (lunch, a "
+            "café, someone's garden) and send the plan to whoever's coming."
+        )
+        path = journey_path_html(journey_stops(chain))
+    else:
+        lead = (
+            f"Build a day out together on {label}: pick gatherings, add your own "
+            "stops in between, and send the plan to whoever's coming."
+        )
+        path = ""
+    seo_title = f"A day out together in London — {label}"
+    stale = (
+        f'<p class="jr-note" id="jr-passed"{"" if passed else " hidden"}>'
+        f"This day has been and gone. <a href=\"{journeys_url()}\">Plan another →</a></p>"
+    )
+    body = f"""
+  <header class="static-list-head jr-head">
+    <p class="static-kicker"><a href="{journeys_url()}">{esc(display_name())} journeys</a> · {esc(label)}</p>
+    <h1 class="static-title">A day together, {esc(label)}</h1>
+    <div class="static-intro"><p class="static-lead">{esc(lead)}</p></div>
+    {stale}
+  </header>
+  {journey_days_nav(day)}
+  <div class="jr" id="journey" data-day="{day.isoformat()}">{path}</div>
+  <script type="application/json" id="journey-data">{journey_data_json(day, pool, plans)}</script>
+  {_JOURNEY_HOW}
+  <p class="static-back"><a href="{journeys_url()}">← all journeys</a></p>
+  <script src="{NESTED_PREFIX}/journeys.js" defer></script>"""
+    noindex = passed or not top
+    md = None
+    if top and not passed:
+        lines = [f"# {seo_title}", "", lead, "", f"Canonical: {canonical}", ""]
+        for s in journey_stops(top["chain"]):
+            e = s.get("event")
+            if e:
+                lines.append(
+                    f"- {_journey_hm(_start_london(e))}–{_journey_hm(_journey_end(e))} "
+                    f"[{_md_text(e['title'])}]({event_url(e)})"
+                    + (f" — {_md_text(event_place(e))}" if event_place(e) else "")
+                    + (f", {fmt_price(e)}" if fmt_price(e) else "")
+                )
+            else:
+                lines.append(f"- {_journey_hm(s['time'])} {s['name']} ({s.get('label') or 'your own stop'})")
+        md = "\n".join(lines) + "\n"
+    return page(
+        f"{seo_title} — {display_name()} journeys",
+        lead,
+        canonical,
+        DEFAULT_OG_IMAGE,
+        body,
+        json_ld=None if noindex else listing_json_ld(seo_title, canonical, lead, top["chain"], []),
+        css_prefix=NESTED_PREFIX,
+        head_extra=(
+            f'\n  <link rel="stylesheet" href="{NESTED_PREFIX}/journeys.css">'
+            + ('\n  <meta name="robots" content="noindex, follow">' if noindex else "")
+        ),
+        body_class="static-page journey-page",
+        signup=signup_script(NESTED_PREFIX, "journeys"),
+        markdown=md,
+    )
+
+
+def journeys_index_page() -> str:
+    today = datetime.now(LONDON).date()
+    days = sorted(d for d, p in JOURNEY_PLANS.items() if d >= today and p)[:8]
+    cards = []
+    for day in days:
+        plan = JOURNEY_PLANS[day][0]
+        stops = "".join(
+            f'<li><span class="jr-mini-time">{_journey_hm(_start_london(e))}</span>{esc(e["title"])}</li>'
+            for e in plan["chain"]
+        )
+        others = len(JOURNEY_POOL.get(day, [])) - len(plan["chain"])
+        cards.append(
+            f'<a class="jr-daycard" href="{journey_day_url(day)}">'
+            f'<p class="jr-daycard-day">{esc(_journey_day_label(day))}</p>'
+            f'<p class="jr-daycard-kinds">{esc(plan["title"])}</p>'
+            f'<ol class="jr-mini">{stops}</ol>'
+            f'<p class="jr-daycard-foot">{esc(plan["cost"])}'
+            + (f" · {others} more to swap in" if others > 0 else "")
+            + '<span class="jr-daycard-go">open →</span></p></a>'
+        )
+    lead = (
+        "Spend a weekend day together across gatherings: a morning walk, an "
+        "afternoon circle, a dance in the evening — near enough to get "
+        "between, with lunch in the middle. Start from a suggested day, swap "
+        "what you like, add your own stops and send it to your people."
+    )
+    grid = (
+        f'<div class="jr-daycards">{"".join(cards)}</div>'
+        if cards
+        else '<p class="static-lead">No weekend days to plan just yet — check back soon.</p>'
+    )
+    body = f"""
+  <header class="static-list-head jr-head">
+    <p class="static-kicker">{esc(display_name())} journeys</p>
+    <h1 class="static-title">A day out, together</h1>
+    <div class="static-intro"><p class="static-lead">{esc(lead)}</p></div>
+  </header>
+  {grid}
+  {_JOURNEY_HOW}
+  <p class="static-back"><a href="{BASE_URL}/">← all of {esc(display_name())}</a></p>"""
+    title = "Plan a day out together in London"
+    return page(
+        f"{title} — {display_name()} journeys",
+        lead,
+        journeys_url(),
+        DEFAULT_OG_IMAGE,
+        body,
+        css_prefix="..",
+        head_extra='\n  <link rel="stylesheet" href="../journeys.css">',
+        body_class="static-page journey-page",
+        signup=signup_script("..", "journeys"),
+        markdown="\n".join(
+            [f"# {title}", "", lead, ""]
+            + [f"- [{_journey_day_label(d)}: {JOURNEY_PLANS[d][0]['title']}]({journey_day_url(d)})" for d in days]
+        ) + "\n",
     )
 
 
@@ -6166,6 +6795,9 @@ def build(outdir: Path) -> None:
     _EVENT_SLUGS = assign_event_slugs(events, past_events)
     series_moved = link_series(events, past_events)
     index_listings(events, past_events)
+    if _journeys_on():
+        # before the event pages: they link to the day built around them
+        prepare_journeys(events, past_events)
     build_explore_tiles(events)
     # the static top-picks row links to event pages, so it waits for slugs
     inject_spotlight(outdir, events)
@@ -6386,6 +7018,17 @@ def build(outdir: Path) -> None:
             write_index(outdir / which, when_page(which, events))
             urls.append(f"{BASE_URL}/{which}/")
             LASTMOD[f"{BASE_URL}/{which}/"] = today
+
+    if _journeys_on():
+        write_index(outdir / "journeys", journeys_index_page())
+        urls.append(journeys_url())
+        LASTMOD[journeys_url()] = today
+        for day in sorted(JOURNEY_POOL):
+            write_index(outdir / "journeys" / day.isoformat(), journey_day_page(day))
+            # a day with a suggestion, still to come: worth a search result
+            if JOURNEY_PLANS.get(day):
+                urls.append(journey_day_url(day))
+                stamp(journey_day_url(day), JOURNEY_PLANS[day][0]["chain"])
 
     # The home page's practice chips read this: same definitions, same
     # per-site set, so the app filters by exactly what the pages list.

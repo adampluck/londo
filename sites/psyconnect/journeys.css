@@ -1,0 +1,1078 @@
+/* psyconnect journeys — /journeys/ and /journeys/<date>/ only.
+   Built on theme.css's light-dark() tokens, so both schemes come free.
+   The path: a time column, a plum line threading round nodes, and a card
+   per stop; the legs between are the dashed stretches of the walk. Your
+   own stops are drawn in ochre, open-ringed, with a dashed card edge —
+   the group's additions, distinct from the listed gatherings. */
+
+.journey-page .static-main {
+  max-width: 760px;
+}
+
+.jr-head .static-kicker a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.jr-note {
+  margin: 0.8rem 0 0;
+  padding: 0.7rem 1rem;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--gold) 12%, transparent);
+  color: var(--ink);
+}
+
+/* ---------- other weekend days ---------- */
+
+.jr-days {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  padding: 0.2rem 0 0.9rem;
+  margin: 0 0 0.6rem;
+  scrollbar-width: none;
+}
+
+.jr-day {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 3.4rem;
+  padding: 0.45rem 0.55rem;
+  border-radius: 16px;
+  border: 1px solid var(--edge-soft);
+  background: var(--surface);
+  color: var(--ui-soft);
+  text-decoration: none;
+  font-size: 0.72rem;
+  line-height: 1.25;
+}
+
+.jr-day strong {
+  font-family: var(--display);
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.jr-day:hover {
+  border-color: var(--peach);
+}
+
+.jr-day.here {
+  background: var(--sel-wash);
+  border-color: var(--sel-line);
+  color: var(--sel-ink);
+}
+
+/* ---------- the plan's head: name, who's coming, summary ---------- */
+
+.jr-top {
+  display: grid;
+  gap: 0.9rem;
+  margin: 0.4rem 0 1rem;
+}
+
+.jr-label {
+  margin: 0 0 0.35rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ui-label);
+}
+
+.jr-plan-name {
+  width: 100%;
+  margin: 0;
+  padding: 0.35rem 0;
+  font-family: var(--display);
+  font-size: 1.45rem;
+  font-weight: 600;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  border-bottom: 1.5px dashed var(--edge-soft);
+  border-radius: 0;
+}
+
+input.jr-plan-name::placeholder {
+  color: var(--ink-dim);
+  opacity: 0.8;
+  font-weight: 500;
+}
+
+input.jr-plan-name:focus {
+  outline: none;
+  border-bottom-color: var(--peach);
+}
+
+.jr-people {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jr-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.2rem 0.35rem 0.2rem 0.2rem;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--edge-soft);
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+
+.jr-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #fff;
+  background: hsl(var(--h, 320) 32% 46%);
+}
+
+.jr-x {
+  border: 0;
+  background: none;
+  color: var(--ui-soft);
+  font-size: 1.05rem;
+  line-height: 1;
+  padding: 0.1rem 0.3rem;
+  cursor: pointer;
+  border-radius: 50%;
+}
+
+.jr-x:hover {
+  color: var(--peach);
+}
+
+.jr-who-add input {
+  width: 11.5rem;
+  max-width: 100%;
+  padding: 0.45rem 0.8rem;
+  border-radius: 999px;
+  border: 1px dashed var(--edge-soft);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.jr-who-add input:focus {
+  outline: none;
+  border-style: solid;
+  border-color: var(--peach);
+}
+
+.jr-hint {
+  margin: 0.4rem 0 0;
+  font-size: 0.82rem;
+  color: var(--ink-dim);
+}
+
+.jr-dim {
+  color: var(--ink-dim);
+  font-size: 0.86em;
+}
+
+.jr-sum {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.5rem;
+  margin: 0 0 1rem;
+  font-size: 0.86rem;
+  color: var(--ui-label);
+}
+
+.jr-sum span {
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--gold) 10%, transparent);
+}
+
+.jr-sum span:first-child {
+  font-family: var(--display);
+  font-weight: 600;
+  color: var(--gold);
+}
+
+/* ---------- view tabs ---------- */
+
+.jr-tabs {
+  display: inline-flex;
+  gap: 0.2rem;
+  padding: 0.2rem;
+  margin: 0 0 1.1rem;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--edge-soft);
+}
+
+.jr-tabs button {
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.88rem;
+  color: var(--ui-soft);
+  padding: 0.4rem 0.95rem;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.jr-tabs button[aria-selected="true"] {
+  background: var(--sel-wash);
+  color: var(--sel-ink);
+  font-weight: 600;
+}
+
+/* ---------- the path ---------- */
+
+.jr-path {
+  --time-w: 3.6rem;
+  --node: 14px;
+  --line-x: calc(var(--time-w) + 0.75rem + var(--node) / 2);
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* the thread through the day */
+.jr-path::before {
+  content: "";
+  position: absolute;
+  top: 1.2rem;
+  bottom: 1.2rem;
+  left: calc(var(--line-x) - 1px);
+  width: 2px;
+  background: linear-gradient(var(--peach), var(--gold));
+  opacity: 0.35;
+  border-radius: 2px;
+}
+
+.jr-stop {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--time-w) var(--node) 1fr;
+  column-gap: 0.75rem;
+  align-items: start;
+}
+
+.jr-time {
+  margin: 0.85rem 0 0;
+  text-align: right;
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: 1.05rem;
+  line-height: 1.1;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+
+.jr-time span {
+  display: block;
+  margin-top: 0.2rem;
+  font-family: var(--mono);
+  font-weight: 400;
+  font-size: 0.74rem;
+  color: var(--ink-dim);
+}
+
+.jr-node {
+  position: relative;
+  z-index: 1;
+  width: var(--node);
+  height: var(--node);
+  margin-top: 1.05rem;
+  border-radius: 50%;
+  background: var(--peach);
+  box-shadow: 0 0 0 4px var(--dusk-0);
+}
+
+.jr-own .jr-node {
+  background: var(--dusk-0);
+  border: 3px solid var(--gold);
+}
+
+.jr-gone .jr-node {
+  background: var(--ink-dim);
+}
+
+.jr-card {
+  display: flex;
+  gap: 0.8rem;
+  padding: 0.7rem;
+  margin: 0.25rem 0;
+  border-radius: 18px;
+  background: var(--card);
+  border: 1px solid var(--card-edge);
+  min-width: 0;
+}
+
+.jr-own .jr-card {
+  border: 1.5px dashed color-mix(in srgb, var(--gold) 55%, transparent);
+  background: color-mix(in srgb, var(--gold) 6%, transparent);
+}
+
+.jr-gone .jr-card {
+  opacity: 0.75;
+}
+
+.jr-thumb {
+  flex: none;
+  width: 4.5rem;
+  height: 4.5rem;
+  border-radius: 12px;
+  object-fit: cover;
+  background: var(--dusk-2);
+}
+
+.jr-thumb-none {
+  background:
+    radial-gradient(circle at 30% 30%, color-mix(in srgb, var(--peach) 35%, transparent), transparent 60%),
+    radial-gradient(circle at 75% 70%, color-mix(in srgb, var(--gold) 35%, transparent), transparent 55%),
+    var(--dusk-2);
+}
+
+/* your own stop: a little sun in ochre */
+.jr-thumb-own {
+  background:
+    radial-gradient(circle, color-mix(in srgb, var(--gold) 70%, transparent) 0 22%, transparent 23%),
+    repeating-conic-gradient(color-mix(in srgb, var(--gold) 30%, transparent) 0 10deg, transparent 10deg 30deg),
+    color-mix(in srgb, var(--gold) 8%, var(--dusk-1));
+}
+
+.jr-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.jr-kind {
+  margin: 0;
+  font-size: 0.7rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ui-label);
+}
+
+.jr-own .jr-kind {
+  color: var(--gold);
+}
+
+.jr-title {
+  margin: 0.15rem 0 0.2rem;
+  font-family: var(--display);
+  font-size: 1.02rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.jr-title a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.jr-title a:hover {
+  color: var(--peach);
+}
+
+.jr-meta {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--ink-dim);
+}
+
+.jr-tools {
+  display: flex;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+}
+
+.jr-tool {
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 0.22rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--edge-soft);
+  background: var(--surface);
+  color: var(--ui-strong);
+  cursor: pointer;
+}
+
+.jr-tool:hover {
+  border-color: var(--peach);
+  color: var(--peach);
+}
+
+/* the legs: the dashed stretches between stops */
+.jr-leg,
+.jr-gap {
+  position: relative;
+  padding: 0.55rem 0 0.55rem calc(var(--line-x) + 1.1rem);
+  font-size: 0.82rem;
+  color: var(--ink-dim);
+}
+
+.jr-leg::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--line-x) - 1px);
+  width: 2px;
+  background: repeating-linear-gradient(var(--dusk-0) 0 4px, transparent 4px 9px);
+}
+
+.jr-leg-text {
+  display: block;
+}
+
+.jr-tight .jr-leg-text {
+  color: var(--ink);
+}
+
+.jr-warn {
+  color: #b5452b;
+  font-weight: 600;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .jr-warn {
+    color: #f19a7e;
+  }
+}
+
+:root[data-theme="dark"] .jr-warn {
+  color: #f19a7e;
+}
+
+.jr-spare {
+  color: var(--gold);
+}
+
+.jr-leg-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.8rem;
+  margin: 0.2rem 0.8rem 0 0;
+}
+
+.jr-leg-links a {
+  color: var(--peach);
+  text-decoration: none;
+  font-size: 0.8rem;
+}
+
+.jr-leg-links a:hover {
+  text-decoration: underline;
+}
+
+.jr-add {
+  font: inherit;
+  font-size: 0.78rem;
+  margin-top: 0.25rem;
+  padding: 0.2rem 0.7rem;
+  border-radius: 999px;
+  border: 1px dashed color-mix(in srgb, var(--gold) 55%, transparent);
+  background: none;
+  color: var(--gold);
+  cursor: pointer;
+}
+
+.jr-add:hover {
+  border-style: solid;
+  background: color-mix(in srgb, var(--gold) 8%, transparent);
+}
+
+.jr-gap-edge {
+  padding-top: 0.2rem;
+  padding-bottom: 0.2rem;
+}
+
+.jr-empty {
+  padding: 2rem 1rem;
+  text-align: center;
+  border: 1.5px dashed var(--edge-soft);
+  border-radius: var(--radius);
+  color: var(--ink-dim);
+}
+
+/* the build's path, before the script takes over: no add buttons to
+   wait for, and the edge gaps don't exist */
+.jr:not(.jr-live) .jr-path {
+  margin-bottom: 1.5rem;
+}
+
+/* ---------- map view ---------- */
+
+.jr-map {
+  height: min(62vh, 480px);
+  border-radius: var(--radius);
+  overflow: hidden;
+  border: 1px solid var(--card-edge);
+  background: var(--dusk-1);
+}
+
+.jr-pin {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--peach);
+  color: var(--cta-ink);
+  font: 600 0.85rem/1 var(--display);
+  box-shadow: 0 0 0 3px var(--dusk-0), 0 3px 10px rgba(0, 0, 0, 0.25);
+}
+
+.jr-pin.own {
+  background: var(--gold);
+}
+
+.jr-map-key {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.9rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.88rem;
+  color: var(--ink);
+}
+
+.jr-map-key li {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.jr-pin-num {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 50%;
+  background: var(--peach);
+  color: var(--cta-ink);
+  font: 600 0.72rem/1 var(--display);
+}
+
+.jr-map-key .own .jr-pin-num {
+  background: var(--gold);
+}
+
+.jr-map-key .nopin .jr-pin-num {
+  background: var(--dusk-2);
+  color: var(--ink-dim);
+}
+
+/* ---------- actions, booking, suggestions ---------- */
+
+.jr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 1.6rem 0 0.3rem;
+}
+
+.jr-cta {
+  font: inherit;
+  font-weight: 600;
+  padding: 0.7rem 1.25rem;
+  border-radius: 999px;
+  border: 0;
+  background: var(--peach);
+  color: var(--cta-ink);
+  cursor: pointer;
+}
+
+.jr-cta:hover {
+  filter: brightness(1.08);
+}
+
+.jr-btn {
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 0.55rem 1rem;
+  border-radius: 999px;
+  border: 1px solid var(--edge-soft);
+  background: var(--surface);
+  color: var(--ui-strong);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.jr-btn:hover {
+  border-color: var(--peach);
+  color: var(--peach);
+}
+
+.jr-status {
+  min-height: 1.2em;
+  margin: 0.2rem 0 0;
+  font-size: 0.85rem;
+  color: var(--gold);
+}
+
+.jr-h2 {
+  margin: 0 0 0.2rem;
+  font-family: var(--display);
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.jr-book,
+.jr-alts {
+  margin: 1.8rem 0 0;
+  padding: 1.1rem 1.2rem;
+  border-radius: var(--radius);
+  background: var(--card);
+  border: 1px solid var(--card-edge);
+}
+
+.jr-book ul {
+  margin: 0.8rem 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.jr-book li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.8rem;
+  font-size: 0.9rem;
+}
+
+.jr-book label {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+  color: var(--ink);
+}
+
+.jr-book input {
+  accent-color: var(--peach);
+  width: 1.05rem;
+  height: 1.05rem;
+  flex: none;
+}
+
+.jr-book li.done label span {
+  text-decoration: line-through;
+  color: var(--ink-dim);
+}
+
+.jr-book a {
+  flex: none;
+  color: var(--peach);
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 0.86rem;
+}
+
+.jr-alt-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 0.6rem;
+  margin-top: 0.8rem;
+}
+
+.jr-alt {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  text-align: left;
+  font: inherit;
+  padding: 0.8rem 0.9rem;
+  border-radius: 16px;
+  border: 1px solid var(--edge-soft);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.jr-alt:hover {
+  border-color: var(--peach);
+}
+
+.jr-alt strong {
+  font-family: var(--display);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.jr-alt-k {
+  font-size: 0.7rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ui-label);
+}
+
+/* ---------- the add / swap sheet ---------- */
+
+.jr-sheet {
+  width: min(560px, calc(100vw - 2rem));
+  max-height: min(84vh, 760px);
+  padding: 0;
+  border: 1px solid var(--card-edge);
+  border-radius: var(--radius);
+  background: var(--hint-bg);
+  color: var(--ink);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
+}
+
+.jr-sheet::backdrop {
+  background: rgba(30, 20, 15, 0.4);
+  backdrop-filter: blur(2px);
+}
+
+.jr-sheet-in {
+  padding: 1rem 1.1rem 1.3rem;
+}
+
+.jr-sheet-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.6rem;
+}
+
+.jr-sheet-head h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.jr-close {
+  font-size: 1.5rem;
+}
+
+.jr-sheet .jr-tabs {
+  margin-bottom: 0.6rem;
+}
+
+.jr-cands {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jr-cand {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  width: 100%;
+  padding: 0.5rem;
+  text-align: left;
+  font: inherit;
+  border-radius: 14px;
+  border: 1px solid var(--card-edge);
+  background: var(--card);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.jr-cand:hover {
+  border-color: var(--peach);
+}
+
+.jr-cand img,
+.jr-cand .jr-thumb {
+  flex: none;
+  width: 3.2rem;
+  height: 3.2rem;
+  border-radius: 10px;
+  object-fit: cover;
+}
+
+.jr-cand-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.jr-cand-body strong {
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: 0.95rem;
+  line-height: 1.25;
+}
+
+.jr-cand-time {
+  font-size: 0.74rem;
+  color: var(--gold);
+  font-weight: 600;
+}
+
+.jr-near {
+  flex: none;
+  font-size: 0.72rem;
+  padding: 0.2rem 0.5rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--peach) 12%, transparent);
+  color: var(--peach);
+}
+
+.jr-more {
+  margin-top: 0.9rem;
+}
+
+.jr-more summary {
+  cursor: pointer;
+  font-size: 0.86rem;
+  color: var(--ui-label);
+}
+
+.jr-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.7rem 0;
+}
+
+.jr-chip {
+  font: inherit;
+  font-size: 0.8rem;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent);
+  background: color-mix(in srgb, var(--gold) 7%, transparent);
+  color: var(--ui-strong);
+  cursor: pointer;
+}
+
+.jr-chip:hover {
+  border-color: var(--gold);
+}
+
+.jr-field {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.6rem 0 0;
+  font-size: 0.8rem;
+  color: var(--ui-label);
+  flex: 1;
+}
+
+.jr-field em {
+  font-style: normal;
+  opacity: 0.75;
+}
+
+.jr-field input,
+.jr-field select {
+  font: inherit;
+  font-size: 0.95rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 12px;
+  border: 1px solid var(--edge-soft);
+  background: var(--surface-solid);
+  color: var(--ink);
+}
+
+.jr-field input:focus,
+.jr-field select:focus {
+  outline: 2px solid color-mix(in srgb, var(--peach) 50%, transparent);
+  outline-offset: 1px;
+}
+
+.jr-row {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.jr-sheet .jr-cta {
+  margin-top: 1rem;
+  width: 100%;
+}
+
+/* ---------- how it works & the index ---------- */
+
+.jr-how {
+  margin: 2.2rem 0 0;
+  color: var(--ink);
+}
+
+.jr-how-title {
+  margin: 0 0 0.5rem;
+  font-family: var(--display);
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.jr-how ol {
+  margin: 0;
+  padding-left: 1.2rem;
+  display: grid;
+  gap: 0.5rem;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+.jr-how li::marker {
+  color: var(--gold);
+  font-family: var(--display);
+  font-weight: 600;
+}
+
+.jr-daycards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 0.9rem;
+  margin: 1rem 0 0;
+}
+
+.jr-daycard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 1rem 1.1rem;
+  border-radius: var(--radius);
+  background: var(--card);
+  border: 1px solid var(--card-edge);
+  color: var(--ink);
+  text-decoration: none;
+  transition: border-color 0.15s, transform 0.15s;
+}
+
+.jr-daycard:hover {
+  border-color: var(--peach);
+  transform: translateY(-2px);
+}
+
+.jr-daycard-day {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+.jr-daycard-kinds {
+  margin: 0;
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  color: var(--gold);
+}
+
+/* a little path of its own */
+.jr-mini {
+  position: relative;
+  margin: 0.4rem 0;
+  padding: 0 0 0 1.1rem;
+  list-style: none;
+  display: grid;
+  gap: 0.45rem;
+  font-size: 0.88rem;
+  line-height: 1.3;
+}
+
+.jr-mini::before {
+  content: "";
+  position: absolute;
+  left: 0.3rem;
+  top: 0.45rem;
+  bottom: 0.45rem;
+  border-left: 2px dotted color-mix(in srgb, var(--peach) 45%, transparent);
+}
+
+.jr-mini li {
+  position: relative;
+}
+
+.jr-mini li::before {
+  content: "";
+  position: absolute;
+  left: -1.07rem;
+  top: 0.38rem;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--peach);
+  box-shadow: 0 0 0 3px var(--card);
+}
+
+.jr-mini-time {
+  margin-right: 0.45rem;
+  font-weight: 600;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+
+.jr-daycard-foot {
+  display: flex;
+  gap: 0.4rem;
+  align-items: baseline;
+  margin: auto 0 0;
+  padding-top: 0.3rem;
+  font-size: 0.82rem;
+  color: var(--ink-dim);
+}
+
+.jr-daycard-go {
+  margin-left: auto;
+  white-space: nowrap;
+  color: var(--peach);
+  font-weight: 600;
+}
+
+/* ---------- phones ---------- */
+
+@media (max-width: 560px) {
+  .jr-path {
+    --time-w: 2.9rem;
+    --node: 12px;
+  }
+
+  .jr-stop {
+    column-gap: 0.55rem;
+  }
+
+  .jr-time {
+    font-size: 0.95rem;
+  }
+
+  .jr-thumb {
+    width: 3.4rem;
+    height: 3.4rem;
+  }
+
+  .jr-card {
+    padding: 0.6rem;
+    gap: 0.6rem;
+  }
+
+  .jr-sheet {
+    width: 100vw;
+    max-width: 100vw;
+    margin: auto 0 0;
+    border-radius: var(--radius) var(--radius) 0 0;
+    max-height: 88vh;
+  }
+
+  .jr-actions .jr-cta {
+    width: 100%;
+  }
+}

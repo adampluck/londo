@@ -1405,3 +1405,42 @@ body.theme-night .blob { opacity: 0.3; }
   .topbar-actions .theme-toggle { width: 2.1rem; height: 2.1rem; }
   .topbar-actions .theme-toggle svg { width: 1rem; height: 1rem; }
 }
+
+/* ---------- journeys: the ways in (event pages, this weekend) ----------
+   The journey pages themselves load journeys.css. */
+a.static-act {
+  text-decoration: none;
+}
+
+.static-journey {
+  color: var(--gold);
+  border-color: color-mix(in srgb, var(--gold) 50%, transparent);
+  border-style: dashed;
+}
+
+.jr-promo {
+  margin: 0 0 1.4rem;
+  padding: 0.85rem 1.1rem;
+  border-radius: 18px;
+  border: 1.5px dashed color-mix(in srgb, var(--gold) 50%, transparent);
+  background: color-mix(in srgb, var(--gold) 6%, transparent);
+}
+
+.jr-promo-kicker {
+  margin: 0 0 0.25rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.jr-promo-links {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.jr-promo-links a {
+  color: var(--ink);
+}

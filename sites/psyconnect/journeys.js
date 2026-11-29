@@ -1,0 +1,897 @@
+/* psyconnect journeys — a day out together across gatherings.
+
+   Runs on /journeys/<date>/ pages (scripts/build_site.py writes them,
+   psyconnect only). The page carries that day's gatherings and suggested
+   plans as JSON (#journey-data); this turns the static path into an editor.
+
+   The plan lives in the URL fragment, never sent to a server — see the
+   format notes above JOURNEY_MAX_MINUTES in build_site.py, which writes the
+   suggested plans' fragments. Keep parse()/encode() here in step with
+   journey_fragment() there, and travel() with journey_travel(). */
+
+(() => {
+  "use strict";
+  const dataEl = document.getElementById("journey-data");
+  const root = document.getElementById("journey");
+  if (!dataEl || !root) return;
+
+  const DATA = JSON.parse(dataEl.textContent);
+  const DAY = DATA.day;
+  const POOL = new Map(DATA.pool.map((e) => [e.id, e]));
+  const BUFFER = 10;
+  const UNKNOWN_TRAVEL = 30;
+  const CARTO_KEY = DATA.carto || "";
+  const TILES = DATA.tiles || "light_all";
+
+  const todayLondon = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date());
+  const passed = DAY < todayLondon;
+
+  // ---------- small helpers ----------
+
+  const esc = (s) =>
+    String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const pad = (n) => String(n).padStart(2, "0");
+  // pool times are London-local ISO strings: the clock is in the text
+  const clock = (iso) => +iso.slice(11, 13) * 60 + +iso.slice(14, 16);
+  const hm = (m) => `${pad(Math.floor(m / 60) % 24)}:${pad(m % 60)}`;
+  const pounds = (n) => (Number.isInteger(n) ? `£${n}` : `£${n.toFixed(2)}`);
+
+  function count(name) {
+    try {
+      if (window.goatcounter && window.goatcounter.count) {
+        window.goatcounter.count({ path: "journeys/" + name, title: "journeys: " + name, event: true });
+      }
+    } catch (_) {}
+  }
+
+  function km(a, b) {
+    const r = (d) => (d * Math.PI) / 180;
+    const [la1, lo1, la2, lo2] = [r(a[0]), r(a[1]), r(b[0]), r(b[1])];
+    const h = Math.sin((la2 - la1) / 2) ** 2 + Math.cos(la1) * Math.cos(la2) * Math.sin((lo2 - lo1) / 2) ** 2;
+    return 2 * 6371 * Math.asin(Math.sqrt(h));
+  }
+
+  // Mirror of journey_travel() in build_site.py — keep in step.
+  function travel(a, b) {
+    if (!a || !b) return null;
+    const d = km(a, b);
+    const street = d * 1.3;
+    const walk = Math.round((street / 4.8) * 60);
+    if (walk <= 20) return { mode: "walk", min: Math.max(walk, 2), km: d };
+    return { mode: "transit", min: Math.round(10 + (street / 18) * 60), km: d };
+  }
+
+  function legText(leg) {
+    if (!leg) return "travel time unknown — check the venue";
+    if (leg.mode === "walk") return `${leg.min} min walk · ${(leg.km * 1.3).toFixed(1)} km`;
+    const dist = leg.km >= 2 ? `${Math.round(leg.km)} km away` : `${leg.km.toFixed(1)} km away`;
+    return `~${leg.min} min by tube/bus · ${dist}`;
+  }
+
+  function routeLinks(a, b, leg) {
+    if (!a || !b) return "";
+    const mode = leg && leg.mode === "walk" ? "walking" : "transit";
+    const g =
+      "https://www.google.com/maps/dir/?api=1&origin=" + a.join(",") + "&destination=" + b.join(",") + "&travelmode=" + mode;
+    const c = "https://citymapper.com/directions?startcoord=" + a.join(",") + "&endcoord=" + b.join(",");
+    return (
+      `<span class="jr-leg-links"><a href="${esc(g)}" target="_blank" rel="noopener" data-count="route-google">Google Maps ↗</a>` +
+      `<a href="${esc(c)}" target="_blank" rel="noopener" data-count="route-citymapper">Citymapper ↗</a></span>`
+    );
+  }
+
+  // ---------- the plan: parse / encode ----------
+
+  const dec = (s) => {
+    try {
+      return decodeURIComponent(s);
+    } catch (_) {
+      return s;
+    }
+  };
+  const enc = (s) => encodeURIComponent(s);
+
+  function parse(hash) {
+    if (!hash) return null;
+    const params = {};
+    for (const part of hash.replace(/^#/, "").split("&")) {
+      const i = part.indexOf("=");
+      if (i > 0) params[part.slice(0, i)] = part.slice(i + 1);
+    }
+    if (!params.d && !params.s) return null;
+    const plan = {
+      day: /^\d{4}-\d{2}-\d{2}$/.test(params.d || "") ? params.d : DAY,
+      name: params.n ? dec(params.n) : "",
+      who: params.w ? params.w.split(",").map(dec).filter(Boolean).slice(0, 30) : [],
+      stops: [],
+    };
+    for (const tok of (params.s || "").split(",")) {
+      if (!tok) continue;
+      if (tok[0] === "e") {
+        plan.stops.push({ type: "e", id: tok.slice(1) });
+      } else if (tok[0] === "c") {
+        const f = tok.slice(1).split(";").map(dec);
+        const t = /^\d{4}$/.test(f[0]) ? +f[0].slice(0, 2) * 60 + +f[0].slice(2) : 12 * 60;
+        const lat = parseFloat(f[4]);
+        const lng = parseFloat(f[5]);
+        plan.stops.push({
+          type: "c",
+          start: t,
+          mins: Math.min(Math.max(parseInt(f[1], 10) || 60, 15), 12 * 60),
+          name: (f[2] || "Our own stop").slice(0, 80),
+          label: (f[3] || "").slice(0, 120),
+          ll: isFinite(lat) && isFinite(lng) ? [lat, lng] : null,
+        });
+      }
+    }
+    return plan;
+  }
+
+  function encode(plan) {
+    const parts = ["d=" + plan.day];
+    if (plan.name) parts.push("n=" + enc(plan.name));
+    if (plan.who.length) parts.push("w=" + plan.who.map(enc).join(","));
+    const toks = plan.stops.map((s) =>
+      s.type === "e"
+        ? "e" + s.id
+        : "c" +
+          [
+            pad(Math.floor(s.start / 60)) + pad(s.start % 60),
+            String(s.mins),
+            s.name,
+            s.label || "",
+            s.ll ? s.ll[0].toFixed(5) : "",
+            s.ll ? s.ll[1].toFixed(5) : "",
+          ]
+            .map(enc)
+            .join(";")
+    );
+    parts.push("s=" + toks.join(","));
+    return "#" + parts.join("&");
+  }
+
+  // a stop with its times and place worked out
+  function view(s) {
+    if (s.type === "e") {
+      const e = POOL.get(s.id);
+      if (!e) return { ...s, gone: true, start: null, end: null, ll: null };
+      return { ...s, ev: e, start: clock(e.s), end: clock(e.e), ll: e.ll };
+    }
+    return { ...s, end: s.start + s.mins };
+  }
+
+  function ordered() {
+    // idx: where the stop sits in plan.stops, for the edit buttons
+    const known = plan.stops.map((s, idx) => ({ ...view(s), idx }));
+    // a gathering no longer listed keeps its place at the end
+    return known
+      .filter((v) => !v.gone)
+      .sort((a, b) => a.start - b.start)
+      .concat(known.filter((v) => v.gone));
+  }
+
+  // ---------- state ----------
+
+  let plan = parse(location.hash);
+  if (plan && plan.day !== DAY) {
+    // a link to another day pasted onto this page: go to that day's page
+    location.replace(`${DATA.base}/journeys/${plan.day}/${location.hash}`);
+    return;
+  }
+  if (!plan) plan = parse(DATA.plans[0] && DATA.plans[0].frag) || { day: DAY, name: "", who: [], stops: [] };
+  let mode = "path";
+  let map = null;
+  let mapLayer = null;
+
+  function save(what, redraw = true) {
+    try {
+      history.replaceState(null, "", encode(plan));
+    } catch (_) {
+      location.hash = encode(plan);
+    }
+    if (what) count(what);
+    if (redraw) render();
+    else updateWhatsapp();
+  }
+
+  function updateWhatsapp() {
+    const wa = root.querySelector('[data-act="whatsapp"]');
+    if (wa) wa.href = "https://wa.me/?text=" + enc(shareText() + "\n" + shareUrl());
+  }
+
+  // a name typed but not entered still counts once the plan is sent on
+  function commitPendingWho(redraw) {
+    const input = root.querySelector('[data-form="who"] input');
+    const n = input ? input.value.trim().replace(/,/g, " ").slice(0, 30) : "";
+    if (!n) return;
+    input.value = "";
+    if (!plan.who.includes(n)) plan.who.push(n);
+    save("who", redraw);
+  }
+
+  // ---------- rendering ----------
+
+  function thumbHtml(v) {
+    if (v.type === "c") return '<span class="jr-thumb jr-thumb-own" aria-hidden="true"></span>';
+    if (v.ev && v.ev.img) return `<img class="jr-thumb" src="${esc(v.ev.img)}" alt="" loading="lazy">`;
+    return '<span class="jr-thumb jr-thumb-none" aria-hidden="true"></span>';
+  }
+
+  function stopHtml(v, idx) {
+    const tools = passed
+      ? ""
+      : v.type === "e"
+        ? `<div class="jr-tools"><button type="button" class="jr-tool" data-act="swap" data-i="${idx}">swap</button>` +
+          `<button type="button" class="jr-tool" data-act="remove" data-i="${idx}" aria-label="remove from the day">remove</button></div>`
+        : `<div class="jr-tools"><button type="button" class="jr-tool" data-act="edit" data-i="${idx}">edit</button>` +
+          `<button type="button" class="jr-tool" data-act="remove" data-i="${idx}" aria-label="remove from the day">remove</button></div>`;
+    if (v.gone) {
+      return (
+        `<li class="jr-stop jr-gone"><p class="jr-time">—</p><span class="jr-node" aria-hidden="true"></span>` +
+        `<div class="jr-card"><span class="jr-thumb jr-thumb-none" aria-hidden="true"></span><div class="jr-body">` +
+        `<p class="jr-kind">no longer listed</p><h3 class="jr-title">This gathering has come off the listings</h3>` +
+        `<p class="jr-meta">It may have been cancelled or moved — swap in something else.</p>${tools}</div></div></li>`
+      );
+    }
+    if (v.type === "e") {
+      const e = v.ev;
+      const meta = [e.p, e.pr].filter(Boolean).join(" · ");
+      return (
+        `<li class="jr-stop jr-event"><p class="jr-time">${hm(v.start)}<span>${hm(v.end)}</span></p>` +
+        `<span class="jr-node" aria-hidden="true"></span><div class="jr-card">${thumbHtml(v)}<div class="jr-body">` +
+        `<p class="jr-kind">${esc(e.k)}</p><h3 class="jr-title"><a href="${esc(e.u)}">${esc(e.t)}</a></h3>` +
+        `<p class="jr-meta">${esc(meta)}</p>${tools}</div></div></li>`
+      );
+    }
+    return (
+      `<li class="jr-stop jr-own"><p class="jr-time">${hm(v.start)}<span>${hm(v.end)}</span></p>` +
+      `<span class="jr-node" aria-hidden="true"></span><div class="jr-card">${thumbHtml(v)}<div class="jr-body">` +
+      `<p class="jr-kind">your own stop</p><h3 class="jr-title">${esc(v.name)}</h3>` +
+      `<p class="jr-meta">${esc(v.label || (v.ll ? "pinned on the map" : ""))}</p>${tools}</div></div></li>`
+    );
+  }
+
+  function addHtml(after, label) {
+    if (passed) return "";
+    return `<button type="button" class="jr-add" data-act="add" data-after="${after}">＋ ${esc(label)}</button>`;
+  }
+
+  function pathHtml(views) {
+    if (!views.length) {
+      return (
+        '<div class="jr-empty"><p>Nothing in the day yet.</p>' +
+        addHtml(-1, "add the first stop") +
+        "</div>"
+      );
+    }
+    const items = [];
+    items.push(`<li class="jr-gap jr-gap-edge">${addHtml(-1, "add something before")}</li>`);
+    let prevLL = null;
+    let prevPlace = "";
+    let prev = null;
+    views.forEach((v, i) => {
+      if (prev && !v.gone) {
+        // into your own stop with no place: no travel to speak of; out of
+        // one, the trip is from wherever the group last was
+        const into = v.type === "c" && !v.ll;
+        const outOf = prev.type === "c" && !prev.ll;
+        const leg = into ? null : travel(prevLL, v.ll);
+        const need = leg ? leg.min : null;
+        const gap = v.start - prev.end;
+        let warn = "";
+        if (gap < 0) warn = `overlaps by ${-gap} min`;
+        else if (need != null && gap < need) warn = `only ${gap} min to get there`;
+        const spare = need != null && gap - need >= 45 ? `${gap - need} min free` : "";
+        items.push(
+          `<li class="jr-leg${warn ? " jr-tight" : ""}"><span class="jr-leg-text">${into ? "" : esc((outOf && leg && prevPlace ? `from ${prevPlace}: ` : "") + legText(leg))}` +
+            (warn ? ` <strong class="jr-warn">· ${esc(warn)}</strong>` : spare ? ` <span class="jr-spare">· ${esc(spare)}</span>` : "") +
+            `</span>${into ? "" : routeLinks(prevLL, v.ll, leg)}${addHtml(i - 1, "add a stop here")}</li>`
+        );
+      }
+      items.push(stopHtml(v, v.idx));
+      if (!v.gone) {
+        prev = v;
+        if (v.ll) {
+          prevLL = v.ll;
+          prevPlace = v.ev ? v.ev.p : v.label;
+        }
+      }
+    });
+    items.push(`<li class="jr-gap jr-gap-edge">${addHtml(views.length - 1, "add something after")}</li>`);
+    return `<ol class="jr-path">${items.join("")}</ol>`;
+  }
+
+  function summary(views) {
+    const evs = views.filter((v) => v.ev);
+    let total = 0;
+    let unknown = 0;
+    for (const v of evs) {
+      if (v.ev.pm == null) unknown++;
+      else total += v.ev.pm;
+    }
+    let cost = !total && !unknown ? "free" : total ? pounds(total) : "";
+    if (unknown) cost += (cost ? " + " : "") + `${unknown} price${unknown > 1 ? "s" : ""} to check`;
+    let dist = 0;
+    let last = null;
+    for (const v of views) {
+      if (!v.ll) continue;
+      if (last) dist += km(last, v.ll) * 1.3;
+      last = v.ll;
+    }
+    const timed = views.filter((v) => !v.gone);
+    const span = timed.length ? `${hm(timed[0].start)}–${hm(Math.max(...timed.map((v) => v.end)))}` : "";
+    const bits = [
+      span,
+      `${evs.length} gathering${evs.length === 1 ? "" : "s"}`,
+      evs.length ? `tickets ${cost}` : "",
+      dist >= 0.5 ? `~${dist.toFixed(1)} km between` : "",
+    ].filter(Boolean);
+    return bits.map((b) => `<span>${esc(b)}</span>`).join("");
+  }
+
+  function whoHtml() {
+    const chips = plan.who
+      .map(
+        (n, i) =>
+          `<li class="jr-person"><span class="jr-avatar" style="--h:${hue(n)}">${esc(initials(n))}</span>${esc(n)}` +
+          (passed ? "" : `<button type="button" class="jr-x" data-act="unwho" data-i="${i}" aria-label="take ${esc(n)} off">×</button>`) +
+          "</li>"
+      )
+      .join("");
+    const add = passed
+      ? ""
+      : `<li><form class="jr-who-add" data-form="who"><input name="who" maxlength="30" autocomplete="given-name" ` +
+        `placeholder="${plan.who.length ? "+ add your name" : "+ add your name first"}" aria-label="your name"></form></li>`;
+    return (
+      `<div class="jr-who"><p class="jr-label">who's coming</p><ul class="jr-people">${chips}${add}</ul>` +
+      (plan.who.length && !passed ? '<p class="jr-hint">add your name, then send the link on — the plan lives in it</p>' : "") +
+      "</div>"
+    );
+  }
+
+  function initials(n) {
+    return n
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0].toUpperCase())
+      .join("");
+  }
+  function hue(n) {
+    let h = 0;
+    for (const c of n) h = (h * 31 + c.charCodeAt(0)) % 360;
+    return h;
+  }
+
+  function bookHtml(views) {
+    const evs = views.filter((v) => v.ev);
+    if (!evs.length || passed) return "";
+    const rows = evs
+      .map((v) => {
+        const k = "jr-booked:" + v.id;
+        let done = false;
+        try {
+          done = localStorage.getItem(k) === "1";
+        } catch (_) {}
+        return (
+          `<li class="${done ? "done" : ""}"><label><input type="checkbox" data-book="${esc(v.id)}"${done ? " checked" : ""}>` +
+          `<span>${hm(v.start)} · ${esc(v.ev.t)}</span></label>` +
+          (v.ev.x
+            ? `<a href="${esc(v.ev.x)}" target="_blank" rel="noopener" data-count="book">${esc(v.ev.pr || "tickets")} ↗</a>`
+            : `<span class="jr-dim">details as posted</span>`) +
+          "</li>"
+        );
+      })
+      .join("");
+    return (
+      `<section class="jr-book"><h2 class="jr-h2">book your places</h2>` +
+      `<p class="jr-hint">Each one books on its host's own page. Tick them off as you go (the ticks stay on this device only).</p>` +
+      `<ul>${rows}</ul></section>`
+    );
+  }
+
+  function altsHtml() {
+    if (passed || !DATA.plans.length) return "";
+    const cards = DATA.plans
+      .map(
+        (p, i) =>
+          `<button type="button" class="jr-alt" data-act="plan" data-i="${i}"><span class="jr-alt-k">${i ? "or try" : "the suggested day"}</span>` +
+          `<strong>${esc(p.title)}</strong><span class="jr-dim">${esc(p.cost)}</span></button>`
+      )
+      .join("");
+    return (
+      `<section class="jr-alts"><h2 class="jr-h2">start from a suggestion</h2><div class="jr-alt-row">${cards}` +
+      `<button type="button" class="jr-alt" data-act="blank"><span class="jr-alt-k">or</span><strong>start from scratch</strong>` +
+      `<span class="jr-dim">an empty day</span></button></div></section>`
+    );
+  }
+
+  function render() {
+    const views = ordered();
+    const title = plan.name || `A day together, ${DATA.label}`;
+    root.innerHTML =
+      `<div class="jr-top">` +
+      (passed
+        ? `<h2 class="jr-plan-name">${esc(title)}</h2>`
+        : `<label class="jr-label" for="jr-name">your day</label><input id="jr-name" class="jr-plan-name" value="${esc(plan.name)}" placeholder="name your day (optional)" maxlength="60" data-form="name">`) +
+      whoHtml() +
+      `</div>` +
+      `<div class="jr-sum">${summary(views)}</div>` +
+      `<div class="jr-tabs" role="tablist" aria-label="view">` +
+      `<button type="button" role="tab" aria-selected="${mode === "path"}" data-act="mode" data-mode="path">the journey</button>` +
+      `<button type="button" role="tab" aria-selected="${mode === "map"}" data-act="mode" data-mode="map">on the map</button></div>` +
+      (mode === "path" ? pathHtml(views) : `<div class="jr-map" id="jr-map"></div><ol class="jr-map-key">${mapKey(views)}</ol>`) +
+      (passed
+        ? ""
+        : `<div class="jr-actions">` +
+          `<button type="button" class="jr-cta" data-act="share">send it to your people</button>` +
+          `<a class="jr-btn" data-act="whatsapp" href="#" target="_blank" rel="noopener">WhatsApp</a>` +
+          `<button type="button" class="jr-btn" data-act="copy">copy link</button>` +
+          `<button type="button" class="jr-btn" data-act="ics">add the day to your calendar</button></div>` +
+          `<p class="jr-status" id="jr-status" role="status" aria-live="polite"></p>`) +
+      bookHtml(views) +
+      altsHtml();
+    updateWhatsapp();
+    if (mode === "map") drawMap(views);
+  }
+
+  function mapKey(views) {
+    let n = 0;
+    return views
+      .filter((v) => !v.gone)
+      .map((v) => {
+        const label = v.ev ? v.ev.t : v.name;
+        const num = v.ll ? String(++n) : "·";
+        return `<li class="${v.type === "c" ? "own" : ""}${v.ll ? "" : " nopin"}"><span class="jr-pin-num">${num}</span>${hm(v.start)} ${esc(label)}${v.ll ? "" : ' <span class="jr-dim">(no location to pin)</span>'}</li>`;
+      })
+      .join("");
+  }
+
+  // ---------- map view ----------
+
+  function drawMap(views) {
+    const el = document.getElementById("jr-map");
+    const go = () => {
+      if (map) {
+        map.remove();
+        map = null;
+      }
+      map = window.L.map(el, { scrollWheelZoom: false }).setView([51.5072, -0.1276], 11);
+      window.L.tileLayer(
+        `https://{s}.basemaps.cartocdn.com/rastertiles/${TILES}/{z}/{x}/{y}{r}.png` + (CARTO_KEY ? `?key=${enc(CARTO_KEY)}` : ""),
+        {
+          attribution:
+            '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, &copy; <a href="https://carto.com/attributions">CARTO</a>',
+          subdomains: "abcd",
+          maxZoom: 19,
+        }
+      ).addTo(map);
+      mapLayer = window.L.layerGroup().addTo(map);
+      const pts = [];
+      let n = 0;
+      for (const v of views) {
+        if (!v.ll || v.gone) continue;
+        n++;
+        pts.push(v.ll);
+        const icon = window.L.divIcon({
+          className: "",
+          html: `<span class="jr-pin${v.type === "c" ? " own" : ""}">${n}</span>`,
+          iconSize: [30, 30],
+          iconAnchor: [15, 15],
+        });
+        const label = v.ev ? v.ev.t : v.name;
+        window.L.marker(v.ll, { icon })
+          .bindPopup(`<strong>${hm(v.start)}–${hm(v.end)}</strong><br>${esc(label)}${v.ev && v.ev.p ? "<br>" + esc(v.ev.p) : ""}`)
+          .addTo(mapLayer);
+      }
+      if (pts.length > 1) {
+        const css = getComputedStyle(document.documentElement);
+        window.L.polyline(pts, { color: css.getPropertyValue("--peach").trim() || "#6d4160", weight: 3, dashArray: "2 8", lineCap: "round" }).addTo(mapLayer);
+        map.fitBounds(pts, { padding: [40, 40] });
+      } else if (pts.length === 1) {
+        map.setView(pts[0], 14);
+      }
+      setTimeout(() => map && map.invalidateSize(), 60);
+    };
+    if (window.L) return go();
+    const css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+    document.head.appendChild(css);
+    const s = document.createElement("script");
+    s.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+    s.onload = go;
+    s.onerror = () => (el.innerHTML = '<p class="jr-hint">the map wouldn\'t load — try again later.</p>');
+    document.head.appendChild(s);
+  }
+
+  // ---------- sharing & calendar ----------
+
+  function shareUrl() {
+    return `${DATA.base}/journeys/${DAY}/${encode(plan)}`;
+  }
+
+  function shareText(views) {
+    const name = plan.name || `A day together, ${DATA.label}`;
+    const lines = (views || ordered())
+      .filter((v) => !v.gone)
+      .map((v) => `${hm(v.start)} ${v.ev ? v.ev.t : v.name}`);
+    return `${name}\n${lines.join("\n")}\n\nAdd your name and pass it on:`;
+  }
+
+  function status(msg) {
+    const el = document.getElementById("jr-status");
+    if (!el) return;
+    el.textContent = msg;
+    clearTimeout(status.t);
+    status.t = setTimeout(() => (el.textContent = ""), 3500);
+  }
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(shareUrl());
+      status("link copied — paste it to your friends");
+    } catch (_) {
+      window.prompt("copy this link", shareUrl());
+    }
+  }
+
+  async function share() {
+    count("share");
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: plan.name || `A day together, ${DATA.label}`, text: shareText(), url: shareUrl() });
+        return;
+      } catch (e) {
+        if (e && e.name === "AbortError") return;
+      }
+    }
+    copyLink();
+  }
+
+  const icsText = (s) => String(s).replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+  function icsFold(line) {
+    const out = [];
+    let cur = "";
+    for (const ch of line) {
+      if (new TextEncoder().encode(cur + ch).length > 73) {
+        out.push(cur);
+        cur = " " + ch;
+      } else cur += ch;
+    }
+    out.push(cur);
+    return out.join("\r\n");
+  }
+
+  function downloadIcs() {
+    count("ics");
+    const d = DAY.replace(/-/g, "");
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+    // UTC times, as event_ics() writes them: no VTIMEZONE block to need
+    const tz = /^[+-]\d{4}$/.test(DATA.tz || "") ? `${DATA.tz.slice(0, 3)}:${DATA.tz.slice(3)}` : "+00:00";
+    const utc = (iso) => new Date(iso).toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+    const at = (m) => utc(`${DAY}T${pad(Math.floor(m / 60))}:${pad(m % 60)}:00${tz}`);
+    const lines = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//psyconnect//journeys//EN",
+      "CALSCALE:GREGORIAN",
+      "METHOD:PUBLISH",
+    ];
+    ordered()
+      .filter((v) => !v.gone)
+      .forEach((v, i) => {
+        const where = v.ev ? [v.ev.p, v.ev.ad].filter(Boolean).join(", ") : v.label || "";
+        const desc = v.ev ? `${v.ev.u}${v.ev.x ? "\nTickets: " + v.ev.x : ""}` : `Part of our day: ${shareUrl()}`;
+        lines.push(
+          "BEGIN:VEVENT",
+          `UID:journey-${d}-${i}-${v.ev ? v.id : enc(v.name).slice(0, 20)}@psyconnect.london`,
+          `DTSTAMP:${stamp}`,
+          `DTSTART:${v.ev ? utc(v.ev.s) : at(v.start)}`,
+          `DTEND:${v.ev ? utc(v.ev.e) : at(Math.min(v.end, 24 * 60 - 1))}`,
+          icsFold(`SUMMARY:${icsText(v.ev ? v.ev.t : v.name)}`),
+          icsFold(`DESCRIPTION:${icsText(desc)}`)
+        );
+        if (where) lines.push(icsFold(`LOCATION:${icsText(where)}`));
+        if (v.ev) lines.push(icsFold(`URL:${v.ev.u}`));
+        lines.push("END:VEVENT");
+      });
+    lines.push("END:VCALENDAR");
+    const blob = new Blob([lines.join("\r\n") + "\r\n"], { type: "text/calendar" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `journey-${DAY}.ics`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(a.href);
+      a.remove();
+    }, 1000);
+    status("calendar file saved — open it to add every stop");
+  }
+
+  // ---------- the add / swap sheet ----------
+
+  const sheet = document.createElement("dialog");
+  sheet.className = "jr-sheet";
+  document.body.appendChild(sheet);
+
+  // the free window around a place in the day: after `after` (a views
+  // index, -1 = start of day), before the stop that follows it
+  function windowAfter(views, after) {
+    const live = views.filter((v) => !v.gone);
+    let prev = null;
+    if (after >= 0) prev = views[after] && !views[after].gone ? views[after] : live[live.length - 1] || null;
+    const next = prev ? live[live.indexOf(prev) + 1] || null : live[0] || null;
+    return { prev, next };
+  }
+
+  function candidates(prev, next, skipId) {
+    const inPlan = new Set(plan.stops.filter((s) => s.type === "e").map((s) => s.id));
+    const fits = [];
+    const other = [];
+    for (const e of POOL.values()) {
+      if (inPlan.has(e.id) && e.id !== skipId) continue;
+      if (e.id === skipId) continue;
+      const s = clock(e.s);
+      const en = clock(e.e);
+      const inLeg = prev ? travel(prev.ll, e.ll) : null;
+      const outLeg = next ? travel(e.ll, next.ll) : null;
+      const okIn = !prev || s >= prev.end + (inLeg ? inLeg.min : UNKNOWN_TRAVEL) + BUFFER;
+      const okOut = !next || en + (outLeg ? outLeg.min : UNKNOWN_TRAVEL) + BUFFER <= next.start;
+      const dist = (inLeg ? inLeg.km : prev && prev.ll ? 8 : 0) + (outLeg ? outLeg.km : next && next.ll ? 8 : 0);
+      const row = { e, s, en, dist, near: inLeg || outLeg };
+      (okIn && okOut ? fits : other).push(row);
+    }
+    fits.sort((a, b) => a.dist - b.dist || a.s - b.s);
+    other.sort((a, b) => a.s - b.s);
+    return { fits, other };
+  }
+
+  function candHtml(row) {
+    const e = row.e;
+    const near =
+      row.near && row.near.km < 50 ? `<span class="jr-near">${row.near.mode === "walk" ? "walkable" : `~${row.near.min} min away`}</span>` : "";
+    return (
+      `<li><button type="button" class="jr-cand" data-pick="${esc(e.id)}">` +
+      (e.img ? `<img src="${esc(e.img)}" alt="" loading="lazy">` : '<span class="jr-thumb jr-thumb-none"></span>') +
+      `<span class="jr-cand-body"><span class="jr-cand-time">${hm(row.s)}–${hm(row.en)} · ${esc(e.k)}</span>` +
+      `<strong>${esc(e.t)}</strong><span class="jr-dim">${esc([e.p, e.pr].filter(Boolean).join(" · "))}</span></span>${near}</button></li>`
+    );
+  }
+
+  const QUICK = ["Lunch", "Coffee", "Picnic", "Walk in the park", "Fire jam", "Garden hangout", "Dinner", "Pub"];
+  const POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
+
+  function openSheet(opts) {
+    // opts: {after} to add, {swapIndex} to swap an event, {editIndex} to edit own stop
+    const views = ordered();
+    const editing = opts.editIndex != null ? plan.stops[opts.editIndex] : null;
+    const swapping = opts.swapIndex != null ? plan.stops[opts.swapIndex] : null;
+    const skipView = swapping ? views.find((v) => v.type === "e" && v.id === swapping.id) : null;
+    let prev = null;
+    let next = null;
+    if (swapping && skipView && !skipView.gone) {
+      const live = views.filter((v) => !v.gone && v !== skipView);
+      prev = live.filter((v) => v.start < skipView.start).pop() || null;
+      next = live.find((v) => v.start >= skipView.start) || null;
+    } else if (!swapping && !editing) {
+      ({ prev, next } = windowAfter(views, opts.after));
+    }
+    const { fits, other } = candidates(prev, next, swapping ? swapping.id : null);
+    const tab = editing ? "own" : opts.tab || "events";
+    const winText =
+      prev && next
+        ? `between ${hm(prev.end)} and ${hm(next.start)}`
+        : prev
+          ? `after ${hm(prev.end)}`
+          : next
+            ? `before ${hm(next.start)}`
+            : "on the day";
+    const defStart = editing
+      ? editing.start
+      : prev
+        ? Math.ceil((prev.end + 15) / 15) * 15
+        : next
+          ? Math.max(8 * 60, Math.floor((next.start - 75) / 15) * 15)
+          : 12 * 60;
+    const nearChips = views
+      .filter((v) => v.ev && v.ll)
+      .slice(0, 4)
+      .map((v) => `<button type="button" class="jr-chip" data-near="${esc(v.id)}">near ${esc(v.ev.p || v.ev.t.slice(0, 24))}</button>`)
+      .join("");
+    const heading = swapping ? "swap this gathering" : editing ? "edit your stop" : "add to your day";
+    sheet.innerHTML =
+      `<form method="dialog" class="jr-sheet-in">` +
+      `<header class="jr-sheet-head"><h2>${heading}</h2><button type="button" class="jr-x jr-close" data-close aria-label="close">×</button></header>` +
+      (swapping || editing
+        ? ""
+        : `<div class="jr-tabs" role="tablist"><button type="button" role="tab" aria-selected="${tab === "events"}" data-tab="events">a gathering</button>` +
+          `<button type="button" role="tab" aria-selected="${tab === "own"}" data-tab="own">your own stop</button></div>`) +
+      `<div class="jr-pane" data-pane="events"${tab === "events" ? "" : " hidden"}>` +
+      `<p class="jr-hint">${fits.length ? `fits ${winText}, nearest first` : `nothing fits ${winText} exactly`}</p>` +
+      `<ul class="jr-cands">${fits.map(candHtml).join("")}</ul>` +
+      (other.length
+        ? `<details class="jr-more"${fits.length ? "" : " open"}><summary>other times that day (${other.length})</summary><ul class="jr-cands">${other.map(candHtml).join("")}</ul></details>`
+        : "") +
+      `</div>` +
+      `<div class="jr-pane" data-pane="own"${tab === "own" ? "" : " hidden"}>` +
+      `<p class="jr-hint">Lunch, a café, a fire jam, a few hours in someone's garden — anything the group does together.</p>` +
+      `<div class="jr-chips">${QUICK.map((q) => `<button type="button" class="jr-chip" data-quick="${esc(q)}">${esc(q)}</button>`).join("")}</div>` +
+      `<label class="jr-field"><span>what</span><input name="name" maxlength="80" required placeholder="Lunch at …" value="${esc(editing ? editing.name : "")}"></label>` +
+      `<div class="jr-row"><label class="jr-field"><span>from</span><input name="start" type="time" step="900" required value="${hm(defStart)}"></label>` +
+      `<label class="jr-field"><span>for</span><select name="mins">${[30, 45, 60, 90, 120, 180, 240]
+        .map((m) => `<option value="${m}"${(editing ? editing.mins : 60) === m ? " selected" : ""}>${m < 60 ? m + " min" : m / 60 + (m === 60 ? " hour" : " hours")}</option>`)
+        .join("")}</select></label></div>` +
+      `<label class="jr-field"><span>where <em>(optional)</em></span><input name="place" maxlength="120" placeholder="a postcode, or a place name" value="${esc(editing ? editing.label : "")}"></label>` +
+      (nearChips ? `<div class="jr-chips">${nearChips}</div>` : "") +
+      `<p class="jr-hint">A UK postcode puts it on the map and in the travel times. It's looked up at postcodes.io and is only ever stored in your link.</p>` +
+      `<input type="hidden" name="lat" value="${editing && editing.ll ? editing.ll[0] : ""}"><input type="hidden" name="lng" value="${editing && editing.ll ? editing.ll[1] : ""}">` +
+      `<p class="jr-status" data-sheet-status></p>` +
+      `<button type="submit" class="jr-cta" value="own">${editing ? "save" : "add to the day"}</button></div>` +
+      `</form>`;
+    sheet.dataset.swap = swapping ? opts.swapIndex : "";
+    sheet.dataset.edit = editing ? opts.editIndex : "";
+    sheet.showModal();
+    count(swapping ? "swap-open" : editing ? "edit-open" : "add-open");
+  }
+
+  sheet.addEventListener("click", (ev) => {
+    const t = ev.target;
+    if (t === sheet || t.closest("[data-close]")) return sheet.close();
+    const tab = t.closest("[data-tab]");
+    if (tab) {
+      sheet.querySelectorAll("[data-tab]").forEach((b) => b.setAttribute("aria-selected", b === tab));
+      sheet.querySelectorAll("[data-pane]").forEach((p) => (p.hidden = p.dataset.pane !== tab.dataset.tab));
+      return;
+    }
+    const pick = t.closest("[data-pick]");
+    if (pick) {
+      const id = pick.dataset.pick;
+      if (sheet.dataset.swap !== "") plan.stops[+sheet.dataset.swap] = { type: "e", id };
+      else plan.stops.push({ type: "e", id });
+      sheet.close();
+      save(sheet.dataset.swap !== "" ? "swap" : "add-event");
+      return;
+    }
+    const quick = t.closest("[data-quick]");
+    if (quick) {
+      sheet.querySelector('[name="name"]').value = quick.dataset.quick;
+      return;
+    }
+    const near = t.closest("[data-near]");
+    if (near) {
+      const e = POOL.get(near.dataset.near);
+      if (e && e.ll) {
+        sheet.querySelector('[name="place"]').value = "near " + (e.p || e.t);
+        sheet.querySelector('[name="lat"]').value = e.ll[0];
+        sheet.querySelector('[name="lng"]').value = e.ll[1];
+      }
+    }
+  });
+
+  // a typed place drops the pin picked from a chip
+  sheet.addEventListener("input", (ev) => {
+    if (ev.target.name === "place") {
+      sheet.querySelector('[name="lat"]').value = "";
+      sheet.querySelector('[name="lng"]').value = "";
+    }
+  });
+
+  sheet.addEventListener("submit", async (ev) => {
+    const btn = ev.submitter;
+    if (!btn || btn.value !== "own") return;
+    ev.preventDefault();
+    const f = sheet.querySelector("form");
+    const name = f.name.value.trim();
+    if (!name) return f.name.focus();
+    const [h, m] = f.start.value.split(":").map(Number);
+    const place = f.place.value.trim();
+    let ll = f.lat.value && f.lng.value ? [+f.lat.value, +f.lng.value] : null;
+    if (!ll && POSTCODE.test(place)) {
+      const st = sheet.querySelector("[data-sheet-status]");
+      st.textContent = "finding that postcode…";
+      try {
+        const r = await fetch("https://api.postcodes.io/postcodes/" + enc(place.replace(/\s+/g, "")));
+        const j = await r.json();
+        if (j && j.result) ll = [+j.result.latitude.toFixed(5), +j.result.longitude.toFixed(5)];
+        else {
+          st.textContent = "couldn't find that postcode — saved without a pin";
+        }
+      } catch (_) {
+        st.textContent = "couldn't look that up — saved without a pin";
+      }
+    }
+    const stop = { type: "c", start: (h || 0) * 60 + (m || 0), mins: +f.mins.value, name, label: place, ll };
+    if (sheet.dataset.edit !== "") plan.stops[+sheet.dataset.edit] = stop;
+    else plan.stops.push(stop);
+    sheet.close();
+    save(sheet.dataset.edit !== "" ? "edit-own" : "add-own");
+  });
+
+  // ---------- events on the page ----------
+
+  root.addEventListener("click", (ev) => {
+    const counted = ev.target.closest("[data-count]");
+    if (counted) count(counted.dataset.count);
+    const b = ev.target.closest("[data-act]");
+    if (!b) return;
+    const act = b.dataset.act;
+    if (act === "whatsapp") {
+      commitPendingWho(false); // a redraw would pull the link from under the tap
+      updateWhatsapp();
+      count("whatsapp");
+      return; // the link itself does the rest
+    }
+    if (act === "share" || act === "copy") commitPendingWho(true);
+    ev.preventDefault();
+    if (act === "mode") {
+      mode = b.dataset.mode;
+      count("view-" + mode);
+      render();
+    } else if (act === "remove") {
+      plan.stops.splice(+b.dataset.i, 1);
+      save("remove");
+    } else if (act === "swap") {
+      openSheet({ swapIndex: +b.dataset.i });
+    } else if (act === "edit") {
+      openSheet({ editIndex: +b.dataset.i });
+    } else if (act === "add") {
+      openSheet({ after: +b.dataset.after });
+    } else if (act === "unwho") {
+      plan.who.splice(+b.dataset.i, 1);
+      save("unwho");
+    } else if (act === "plan") {
+      const p = parse(DATA.plans[+b.dataset.i].frag);
+      if (p) {
+        plan = { ...p, name: plan.name, who: plan.who };
+        save("plan-" + b.dataset.i);
+      }
+    } else if (act === "blank") {
+      plan = { ...plan, stops: [] };
+      save("blank");
+    } else if (act === "share") {
+      share();
+    } else if (act === "copy") {
+      count("copy");
+      copyLink();
+    } else if (act === "ics") {
+      downloadIcs();
+    }
+  });
+
+  root.addEventListener("submit", (ev) => {
+    const f = ev.target.closest("[data-form='who']");
+    if (!f) return;
+    ev.preventDefault();
+    const n = f.who.value.trim().replace(/,/g, " ").slice(0, 30);
+    if (!n) return;
+    if (!plan.who.includes(n)) plan.who.push(n);
+    save("who");
+    const again = root.querySelector('[data-form="who"] input');
+    if (again) again.focus();
+  });
+
+  root.addEventListener("change", (ev) => {
+    const t = ev.target;
+    if (t.matches("[data-book]")) {
+      try {
+        localStorage.setItem("jr-booked:" + t.dataset.book, t.checked ? "1" : "0");
+      } catch (_) {}
+      t.closest("li").classList.toggle("done", t.checked);
+      if (t.checked) count("booked");
+    } else if (t.matches("[data-form='name']")) {
+      // no re-render: this fires on blur, often from a click on a button
+      // that a render would replace mid-click
+      plan.name = t.value.trim().slice(0, 60);
+      save("rename", false);
+    }
+  });
+
+  if (passed) {
+    const note = document.getElementById("jr-passed");
+    if (note) note.hidden = false;
+  }
+  root.classList.add("jr-live");
+  render();
+})();
