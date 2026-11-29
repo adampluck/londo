@@ -6462,9 +6462,9 @@ def build(outdir: Path) -> None:
         # The sitemap's pages as their Markdown copies, for Cloudflare's
         # AI Search crawler ("Specific sitemap" in its parser options):
         # clean text with no page furniture, and only what's current.
-        # Search for Agents' instance is locked to discover mode, which
-        # finds sitemaps only through robots.txt — so it's listed there,
-        # and the instance's path filter keeps just the index.md URLs.
+        # The instance is set (scripts/ai_search.sh) to parse_type sitemap
+        # with this as its specific_sitemaps, so it stays out of
+        # robots.txt: search engines get only the HTML pages' sitemap.
         md_urls = [
             u for u in urls
             if (outdir / u[len(BASE_URL):].strip("/") / "index.md").exists()
@@ -6488,7 +6488,6 @@ def build(outdir: Path) -> None:
         (outdir / "robots.txt").write_text(
             "User-agent: *\nContent-Signal: search=yes, ai-input=yes, ai-train=no\n"
             f"Allow: /\n{disallow}Sitemap: {BASE_URL}/sitemap.xml\n"
-            f"Sitemap: {BASE_URL}/sitemap-md.xml\n"
         )
     print(f"Wrote {len(urls)} pages -> {outdir}")
 
