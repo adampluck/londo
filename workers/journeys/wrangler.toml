@@ -14,7 +14,7 @@ routes = [
 # and paste the printed id here.
 [[kv_namespaces]]
 binding = "JOURNEYS"
-id = "PASTE_KV_NAMESPACE_ID"
+id = "e5695eeb4eac4edb85874e525ae8859a"
 
 # 20 new links per minute per IP (the binding only takes 10s or 60s).
 [[unsafe.bindings]]
