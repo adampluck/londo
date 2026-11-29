@@ -1444,3 +1444,24 @@ a.static-act {
 .jr-promo-links a {
   color: var(--ink);
 }
+
+/* your saved journeys, counted on the header icon */
+.journeys-toggle {
+  position: relative;
+}
+
+.jr-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.28rem;
+  border-radius: 999px;
+  background: var(--peach);
+  color: var(--cta-ink);
+  font: 600 0.66rem/1.15rem var(--mono);
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--dusk-0);
+  pointer-events: none;
+}

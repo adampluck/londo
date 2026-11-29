@@ -22,37 +22,74 @@
       return [];
     }
   }
-  function rememberMine(item) {
+  function writeMine(list) {
     try {
-      const list = readMine().filter((x) => x.u !== item.u);
-      list.unshift(item);
       localStorage.setItem(MINE_KEY, JSON.stringify(list.slice(0, 20)));
     } catch (_) {}
+    drawBadge();
+  }
+  function rememberMine(item) {
+    writeMine([item, ...readMine().filter((x) => x.u !== item.u)]);
+  }
+  const todayKey = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date());
+
+  // the header icon's count (the page's inline snippet draws it first)
+  function drawBadge() {
+    const n = readMine().filter((x) => x && x.d >= todayKey()).length;
+    document.querySelectorAll(".journeys-toggle").forEach((a) => {
+      let b = a.querySelector(".jr-badge");
+      if (!n) {
+        if (b) b.remove();
+        a.setAttribute("aria-label", "Journeys: plan a day out together");
+        return;
+      }
+      if (!b) {
+        b = document.createElement("span");
+        b.className = "jr-badge";
+        a.appendChild(b);
+      }
+      b.textContent = n;
+      a.setAttribute("aria-label", `Journeys: ${n} saved`);
+    });
   }
 
   const mineEl = document.getElementById("jr-mine");
-  if (mineEl) {
-    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date());
+  const gone = /[?&]gone=1\b/.test(location.search);
+  function drawMine() {
+    if (!mineEl) return;
     const esc0 = (t) => String(t == null ? "" : t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-    const upcoming = readMine().filter((x) => x.d >= today);
-    const gone = /[?&]gone=1\b/.test(location.search);
-    if (upcoming.length || gone) {
-      mineEl.innerHTML =
-        (gone ? `<p class="jr-note">That journey link has expired or doesn't exist — start a new one below.</p>` : "") +
-        (upcoming.length
-          ? `<h2 class="jr-section-title">your journeys</h2><ul class="jr-mine-list">` +
-            upcoming
-              .map(
-                (x) =>
-                  `<li><a href="${esc0(x.u)}"><strong>${esc0(x.n || "A day together")}</strong>` +
-                  `<span>${esc0(x.l)}</span></a></li>`
-              )
-              .join("") +
-            `</ul><p class="jr-hint">Links you've made on this device.</p>`
-          : "");
-      mineEl.hidden = false;
-    }
+    const upcoming = readMine().filter((x) => x.d >= todayKey());
+    mineEl.innerHTML =
+      (gone ? `<p class="jr-note">That journey link has expired or doesn't exist — start a new one below.</p>` : "") +
+      (upcoming.length
+        ? `<h2 class="jr-section-title">your journeys</h2><ul class="jr-mine-list">` +
+          upcoming
+            .map(
+              (x) =>
+                `<li><a href="${esc0(x.u)}"><strong>${esc0(x.n || "A day together")}</strong>` +
+                `<span>${esc0(x.l)}</span></a>` +
+                `<button type="button" class="jr-x jr-mine-x" data-forget="${esc0(x.u)}" aria-label="remove ${esc0(x.n || "this journey")} from your journeys">×</button></li>`
+            )
+            .join("") +
+          `</ul><p class="jr-hint">Links you've made on this device. × takes one off this list (the link itself keeps working).</p>`
+        : "");
+    mineEl.hidden = !upcoming.length && !gone;
   }
+  if (mineEl) {
+    drawMine();
+    mineEl.addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-forget]");
+      if (!b) return;
+      writeMine(readMine().filter((x) => x.u !== b.dataset.forget));
+      drawMine();
+    });
+  }
+  // tidy away days gone by, and settle the header count
+  try {
+    const live = readMine().filter((x) => x && x.d >= todayKey());
+    if (live.length !== readMine().length) writeMine(live);
+    else drawBadge();
+  } catch (_) {}
 
   const dataEl = document.getElementById("journey-data");
   const root = document.getElementById("journey");

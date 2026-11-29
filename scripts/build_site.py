@@ -3229,6 +3229,14 @@ def signup_button() -> str:
     )
 
 
+# The header's journeys icon counts your saved journeys still to come
+# (journeys.js keeps them in localStorage "jr-mine"). Same snippet in
+# sites/psyconnect/index.html; journeys.js redraws it when the list changes.
+_JOURNEY_BADGE_SCRIPT = (
+    '''<script>(function(){try{var l=JSON.parse(localStorage.getItem("jr-mine")||"[]"),t=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/London"}).format(new Date()),n=l.filter(function(x){return x&&x.d>=t}).length;if(!n)return;document.querySelectorAll(".journeys-toggle").forEach(function(e){var b=document.createElement("span");b.className="jr-badge";b.textContent=n;e.appendChild(b);e.setAttribute("aria-label","Journeys: "+n+" saved")})}catch(e){}})();</script>'''
+)
+
+
 def static_topbar(css_prefix: str, map_href: str | None = None, signup: bool = False) -> str:
     """The main page's header: wordmark and tagline, then the map pin (on
     pages with something to map) and the theme switch. The wordmark sits
@@ -3253,7 +3261,7 @@ def static_topbar(css_prefix: str, map_href: str | None = None, signup: bool = F
       <p class="tagline">{esc(SITE["tagline"])}</p>
     </div>
     <div class="topbar-actions">{signup_button() if signup else ""}{journeys}{pin}{theme_toggle_html()}</div>
-  </header>"""
+  </header>{_JOURNEY_BADGE_SCRIPT if _journeys_on() else ""}"""
 
 
 # opens and shuts the filters panel; the links in it are plain HTML

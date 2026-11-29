@@ -84,6 +84,9 @@
       <button class="key view-key" data-view="map">map</button>
     </nav>
   </header>
+  <!-- saved-journeys count on the journeys icon; keep in step with
+       _JOURNEY_BADGE_SCRIPT in build_site.py -->
+  <script>(function(){try{var l=JSON.parse(localStorage.getItem("jr-mine")||"[]"),t=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/London"}).format(new Date()),n=l.filter(function(x){return x&&x.d>=t}).length;if(!n)return;document.querySelectorAll(".journeys-toggle").forEach(function(e){var b=document.createElement("span");b.className="jr-badge";b.textContent=n;e.appendChild(b);e.setAttribute("aria-label","Journeys: "+n+" saved")})}catch(e){}})();</script>
 
   <div class="controls" id="controls">
     <div class="controls-row">

@@ -704,11 +704,22 @@ input.jr-plan-name:focus {
   list-style: none;
 }
 
+.jr-mine-list li {
+  position: relative;
+}
+
+.jr-mine-x {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.45rem;
+  font-size: 1.2rem;
+}
+
 .jr-mine-list a {
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
-  padding: 0.8rem 1rem;
+  padding: 0.8rem 2.4rem 0.8rem 1rem;
   border-radius: 16px;
   border: 1px solid var(--card-edge);
   background: var(--card);
