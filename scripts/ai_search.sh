@@ -3,6 +3,8 @@
 #   scripts/ai_search.sh get      show the instance config
 #   scripts/ai_search.sh plan-a   sitemap mode: sitemap-md.xml only, hourly sync
 #   scripts/ai_search.sh plan-b   discover mode from sitemaps, index.md only
+#   scripts/ai_search.sh rerank   turn on reranking (bge-reranker-base)
+#   scripts/ai_search.sh set JSON merge any settings, e.g. '{"max_num_results":5}'
 #   scripts/ai_search.sh restore FILE   put a saved config back
 # Reads CF_ACCOUNT, CF_ZONE, CF_TOKEN from ~/.config/londo/cloudflare.env
 # (token needs AI Search: Edit). Nothing secret lives in the repo.
@@ -53,8 +55,11 @@ case "${1:-get}" in
     put_merged '{"sync_interval":3600,"source_params":{"web_crawler":{"parse_type":"sitemap","parse_options":{"specific_sitemaps":["https://psyconnect.london/sitemap-md.xml"]}}}}' ;;
   plan-b)
     put_merged '{"sync_interval":3600,"source_params":{"include_items":["https://psyconnect.london/**/index.md","https://psyconnect.london/llms-full.txt"],"web_crawler":{"parse_type":"discover","discover_options":{"source":"sitemaps","limit":10000,"depth":5}}}}' ;;
+  rerank)
+    put_merged '{"reranking":true,"reranking_model":"@cf/baai/bge-reranker-base"}' ;;
+  set) put_merged "${2:?settings JSON}" ;;
   restore)
     body=$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1]))["result"]; [r.pop(k,None) for k in ("id","created_at","created_by","modified_at","modified_by","last_activity","status","namespace","engine_version")]; print(json.dumps({k:v for k,v in r.items() if v is not None}))' "${2:?backup file}")
     call PUT "$body" | python3 -m json.tool ;;
-  *) sed -n 2,9p "$0"; exit 1 ;;
+  *) sed -n 2,11p "$0"; exit 1 ;;
 esac
