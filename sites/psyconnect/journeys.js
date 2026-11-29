@@ -189,6 +189,12 @@
   let mode = "path";
   let map = null;
   let mapLayer = null;
+  let markers = {};
+  // wide screens show the journey and the map side by side, no tabs
+  const WIDE = window.matchMedia("(min-width: 1000px)");
+  const onWide = () => render();
+  if (WIDE.addEventListener) WIDE.addEventListener("change", onWide);
+  else if (WIDE.addListener) WIDE.addListener(onWide);
 
   function save(what, redraw = true) {
     try {
@@ -241,15 +247,15 @@
       const e = v.ev;
       const meta = [e.p, e.pr].filter(Boolean).join(" · ");
       return (
-        `<li class="jr-stop jr-event"><p class="jr-time">${hm(v.start)}<span>${hm(v.end)}</span></p>` +
-        `<span class="jr-node" aria-hidden="true"></span><div class="jr-card">${thumbHtml(v)}<div class="jr-body">` +
+        `<li class="jr-stop jr-event"${v.pin ? ` data-pin="${v.pin}"` : ""}><p class="jr-time">${hm(v.start)}<span>${hm(v.end)}</span></p>` +
+        `<span class="jr-node" aria-hidden="true">${v.pin || ""}</span><div class="jr-card">${thumbHtml(v)}<div class="jr-body">` +
         `<p class="jr-kind">${esc(e.k)}</p><h3 class="jr-title"><a href="${esc(e.u)}">${esc(e.t)}</a></h3>` +
         `<p class="jr-meta">${esc(meta)}</p>${tools}</div></div></li>`
       );
     }
     return (
-      `<li class="jr-stop jr-own"><p class="jr-time">${hm(v.start)}<span>${hm(v.end)}</span></p>` +
-      `<span class="jr-node" aria-hidden="true"></span><div class="jr-card">${thumbHtml(v)}<div class="jr-body">` +
+      `<li class="jr-stop jr-own"${v.pin ? ` data-pin="${v.pin}"` : ""}><p class="jr-time">${hm(v.start)}<span>${hm(v.end)}</span></p>` +
+      `<span class="jr-node" aria-hidden="true">${v.pin || ""}</span><div class="jr-card">${thumbHtml(v)}<div class="jr-body">` +
       `<p class="jr-kind">your own stop</p><h3 class="jr-title">${esc(v.name)}</h3>` +
       `<p class="jr-meta">${esc(ownPlace(v) || (v.ll ? "pinned on the map" : ""))}</p>${tools}</div></div></li>`
     );
@@ -391,6 +397,11 @@
   function render() {
     updateHeading();
     const views = ordered();
+    // map pin numbers, shared by the path's nodes and the map
+    let pinN = 0;
+    for (const v of views) if (v.ll && !v.gone) v.pin = ++pinN;
+    const wide = WIDE.matches;
+    root.classList.toggle("jr-wide", wide);
     const title = plan.name || `A day together, ${DATA.label}`;
     const head = sharedView
       ? (passed
@@ -399,13 +410,14 @@
       : passed
         ? `<h2 class="jr-plan-name">${esc(title)}</h2>`
         : `<label class="jr-label" for="jr-name">your day</label><input id="jr-name" class="jr-plan-name" value="${esc(plan.name)}" placeholder="name your day (optional)" maxlength="60" data-form="name">`;
-    root.innerHTML =
-      (head ? `<div class="jr-top">${head}</div>` : "") +
-      `<div class="jr-sum">${summary(views)}</div>` +
+    const tabs =
       `<div class="jr-tabs" role="tablist" aria-label="view">` +
       `<button type="button" role="tab" aria-selected="${mode === "path"}" data-act="mode" data-mode="path">the journey</button>` +
-      `<button type="button" role="tab" aria-selected="${mode === "map"}" data-act="mode" data-mode="map">on the map</button></div>` +
-      (mode === "path" ? pathHtml(views) : `<div class="jr-map" id="jr-map"></div><ol class="jr-map-key">${mapKey(views)}</ol>`) +
+      `<button type="button" role="tab" aria-selected="${mode === "map"}" data-act="mode" data-mode="map">on the map</button></div>`;
+    const main =
+      (head ? `<div class="jr-top">${head}</div>` : "") +
+      `<div class="jr-sum">${summary(views)}</div>` +
+      (wide ? pathHtml(views) : tabs + (mode === "path" ? pathHtml(views) : `<div class="jr-map" id="jr-map"></div><ol class="jr-map-key">${mapKey(views)}</ol>`)) +
       (passed
         ? ""
         : `<div class="jr-actions">` +
@@ -416,8 +428,14 @@
           `<p class="jr-status" id="jr-status" role="status" aria-live="polite"></p>`) +
       bookHtml(views) +
       altsHtml();
+    root.innerHTML = wide
+      ? `<div class="jr-cols"><div class="jr-col-main">${main}</div>` +
+        `<aside class="jr-col-map" aria-label="the day on a map"><div class="jr-map" id="jr-map"></div>` +
+        (pinN < views.filter((v) => !v.gone).length ? `<p class="jr-hint">Stops without a place aren't on the map.</p>` : "") +
+        `</aside></div>`
+      : main;
     updateWhatsapp();
-    if (mode === "map") drawMap(views);
+    if (wide || mode === "map") drawMap(views);
   }
 
   function mapKey(views) {
@@ -452,29 +470,44 @@
         }
       ).addTo(map);
       mapLayer = window.L.layerGroup().addTo(map);
+      markers = {};
       const pts = [];
       let n = 0;
+      // stops at the same place (a venue you come back to) share one pin
+      const groups = new Map();
       for (const v of views) {
         if (!v.ll || v.gone) continue;
         n++;
         pts.push(v.ll);
+        const key = v.ll[0].toFixed(4) + "," + v.ll[1].toFixed(4);
+        if (!groups.has(key)) groups.set(key, { ll: v.ll, items: [] });
+        groups.get(key).items.push({ n, v });
+      }
+      for (const g of groups.values()) {
+        const nums = g.items.map((x) => x.n).join("·");
+        const own = g.items.every((x) => x.v.type === "c");
+        const w = 30 + 14 * (g.items.length - 1);
         const icon = window.L.divIcon({
           className: "",
-          html: `<span class="jr-pin${v.type === "c" ? " own" : ""}">${n}</span>`,
-          iconSize: [30, 30],
-          iconAnchor: [15, 15],
+          html: `<span class="jr-pin${own ? " own" : ""}" style="width:${w}px;border-radius:15px">${nums}</span>`,
+          iconSize: [w, 30],
+          iconAnchor: [w / 2, 15],
         });
-        const label = v.ev ? v.ev.t : v.name;
-        window.L.marker(v.ll, { icon })
-          .bindPopup(`<strong>${hm(v.start)}–${hm(v.end)}</strong><br>${esc(label)}${v.ev && v.ev.p ? "<br>" + esc(v.ev.p) : ""}`)
+        const popup = g.items
+          .map(({ v }) => `<strong>${hm(v.start)}–${hm(v.end)}</strong> ${esc(v.ev ? v.ev.t : v.name)}`)
+          .join("<br>");
+        const where = g.items.map(({ v }) => (v.ev ? v.ev.p : ownPlace(v))).find(Boolean);
+        const marker = window.L.marker(g.ll, { icon })
+          .bindPopup(popup + (where ? `<br><span class="jr-dim">${esc(where)}</span>` : ""), { autoPan: false })
           .addTo(mapLayer);
+        for (const { n: k } of g.items) markers[k] = marker;
       }
       if (pts.length > 1) {
         const css = getComputedStyle(document.documentElement);
         window.L.polyline(pts, { color: css.getPropertyValue("--peach").trim() || "#6d4160", weight: 3, dashArray: "2 8", lineCap: "round" }).addTo(mapLayer);
-        map.fitBounds(pts, { padding: [40, 40] });
+        map.fitBounds(pts, { padding: [40, 40], animate: false });
       } else if (pts.length === 1) {
-        map.setView(pts[0], 14);
+        map.setView(pts[0], 14, { animate: false });
       }
       setTimeout(() => map && map.invalidateSize(), 60);
     };
@@ -949,6 +982,14 @@
     const note = document.getElementById("jr-passed");
     if (note) note.hidden = false;
   }
+  // side by side: a stop on the path opens its pin on the map
+  root.addEventListener("mouseover", (ev) => {
+    if (!WIDE.matches) return;
+    const li = ev.target.closest("[data-pin]");
+    const m = li && markers[li.dataset.pin];
+    if (m && !m.isPopupOpen()) m.openPopup();
+  });
+
   root.classList.add("jr-live");
   render();
 })();

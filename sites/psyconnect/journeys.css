@@ -1145,6 +1145,61 @@ input.jr-plan-name:focus {
   font-weight: 600;
 }
 
+/* ---------- wide screens: the journey and the map side by side ---------- */
+
+@media (min-width: 1000px) {
+  .journey-page:has(#journey) .static-main {
+    max-width: var(--page-max);
+  }
+
+  .journey-page:has(#journey) .jr-head .static-intro,
+  .journey-page:has(#journey) .jr-head .static-title {
+    max-width: 760px;
+  }
+}
+
+.jr-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
+  gap: 2rem;
+  align-items: start;
+}
+
+.jr-col-map {
+  position: sticky;
+  top: 1rem;
+}
+
+.jr-col-map .jr-map {
+  height: calc(100vh - 2rem);
+  max-height: 760px;
+}
+
+/* the nodes carry their map pin's number */
+.jr-wide .jr-path {
+  --node: 22px;
+}
+
+.jr-node {
+  display: grid;
+  place-items: center;
+  font-size: 0;
+  color: var(--cta-ink);
+}
+
+.jr-wide .jr-node {
+  margin-top: 0.85rem;
+  font: 600 0.7rem/1 var(--display);
+}
+
+.jr-wide .jr-own .jr-node {
+  color: var(--gold);
+}
+
+.jr-wide .jr-stop[data-pin] {
+  cursor: default;
+}
+
 /* ---------- phones ---------- */
 
 @media (max-width: 560px) {
