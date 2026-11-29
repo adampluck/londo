@@ -7,7 +7,7 @@
 importScripts("config.js");
 
 const SITE = (self.LONDO_CONFIG && self.LONDO_CONFIG.SITE) || {};
-const CACHE = (SITE.id || "londo") + "-v62";
+const CACHE = (SITE.id || "londo") + "-v63";
 const SHELL = [
   "./",
   "index.html",
@@ -88,7 +88,8 @@ self.addEventListener("fetch", (e) => {
   // the sign-up script changes more often than the cache is bumped, and a
   // stale copy loses where the visitor came from: fresh when online, the
   // cached copy offline
-  if (new URL(request.url).pathname.endsWith("/signup.js")) {
+  // journeys.js/.css likewise: a stale copy may not read today's links
+  if (/\/(signup\.js|journeys\.(js|css))$/.test(new URL(request.url).pathname)) {
     e.respondWith(
       fetch(request)
         .then((res) => {

@@ -66,7 +66,7 @@
   color: var(--sel-ink);
 }
 
-/* ---------- the plan's head: name, who's coming, summary ---------- */
+/* ---------- the plan's head: name, summary ---------- */
 
 .jr-top {
   display: grid;
@@ -107,40 +107,6 @@ input.jr-plan-name:focus {
   border-bottom-color: var(--peach);
 }
 
-.jr-people {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.45rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.jr-person {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.2rem 0.35rem 0.2rem 0.2rem;
-  border-radius: 999px;
-  background: var(--surface);
-  border: 1px solid var(--edge-soft);
-  font-size: 0.9rem;
-  color: var(--ink);
-}
-
-.jr-avatar {
-  display: inline-grid;
-  place-items: center;
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: 50%;
-  font-size: 0.72rem;
-  font-weight: 600;
-  color: #fff;
-  background: hsl(var(--h, 320) 32% 46%);
-}
-
 .jr-x {
   border: 0;
   background: none;
@@ -154,24 +120,6 @@ input.jr-plan-name:focus {
 
 .jr-x:hover {
   color: var(--peach);
-}
-
-.jr-who-add input {
-  width: 11.5rem;
-  max-width: 100%;
-  padding: 0.45rem 0.8rem;
-  border-radius: 999px;
-  border: 1px dashed var(--edge-soft);
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-size: 0.9rem;
-}
-
-.jr-who-add input:focus {
-  outline: none;
-  border-style: solid;
-  border-color: var(--peach);
 }
 
 .jr-hint {
@@ -902,6 +850,62 @@ input.jr-plan-name:focus {
 .jr-row {
   display: flex;
   gap: 0.6rem;
+}
+
+/* place suggestions, under the place box */
+.jr-suggest {
+  margin: 0.3rem 0 0;
+  padding: 0.25rem;
+  list-style: none;
+  border-radius: 12px;
+  border: 1px solid var(--edge-soft);
+  background: var(--surface-solid);
+}
+
+.jr-suggest button {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  text-align: left;
+  font: inherit;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.jr-suggest button:hover,
+.jr-suggest button:focus-visible {
+  background: color-mix(in srgb, var(--peach) 10%, transparent);
+}
+
+.jr-suggest strong {
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.jr-suggest span {
+  font-size: 0.78rem;
+  color: var(--ink-dim);
+}
+
+.jr-field-pc input {
+  max-width: 11rem;
+  text-transform: uppercase;
+}
+
+.jr-field-pc input::placeholder {
+  text-transform: none;
+}
+
+.jr-pinned {
+  margin: 0.5rem 0 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--peach);
 }
 
 .jr-sheet .jr-cta {

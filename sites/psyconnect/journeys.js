@@ -34,6 +34,8 @@
   // pool times are London-local ISO strings: the clock is in the text
   const clock = (iso) => +iso.slice(11, 13) * 60 + +iso.slice(14, 16);
   const hm = (m) => `${pad(Math.floor(m / 60) % 24)}:${pad(m % 60)}`;
+  // your own stop's place, as said: "Café Oto, E8 3DL"
+  const ownPlace = (v) => [v.label, v.pc].filter(Boolean).join(", ");
   const pounds = (n) => (Number.isInteger(n) ? `£${n}` : `£${n.toFixed(2)}`);
 
   function count(name) {
@@ -102,7 +104,6 @@
     const plan = {
       day: /^\d{4}-\d{2}-\d{2}$/.test(params.d || "") ? params.d : DAY,
       name: params.n ? dec(params.n) : "",
-      who: params.w ? params.w.split(",").map(dec).filter(Boolean).slice(0, 30) : [],
       stops: [],
     };
     for (const tok of (params.s || "").split(",")) {
@@ -121,6 +122,7 @@
           name: (f[2] || "Our own stop").slice(0, 80),
           label: (f[3] || "").slice(0, 120),
           ll: isFinite(lat) && isFinite(lng) ? [lat, lng] : null,
+          pc: (f[6] || "").slice(0, 10),
         });
       }
     }
@@ -130,7 +132,6 @@
   function encode(plan) {
     const parts = ["d=" + plan.day];
     if (plan.name) parts.push("n=" + enc(plan.name));
-    if (plan.who.length) parts.push("w=" + plan.who.map(enc).join(","));
     const toks = plan.stops.map((s) =>
       s.type === "e"
         ? "e" + s.id
@@ -142,6 +143,7 @@
             s.label || "",
             s.ll ? s.ll[0].toFixed(5) : "",
             s.ll ? s.ll[1].toFixed(5) : "",
+            s.pc || "",
           ]
             .map(enc)
             .join(";")
@@ -178,7 +180,7 @@
     location.replace(`${DATA.base}/journeys/${plan.day}/${location.hash}`);
     return;
   }
-  if (!plan) plan = parse(DATA.plans[0] && DATA.plans[0].frag) || { day: DAY, name: "", who: [], stops: [] };
+  if (!plan) plan = parse(DATA.plans[0] && DATA.plans[0].frag) || { day: DAY, name: "", stops: [] };
   let mode = "path";
   let map = null;
   let mapLayer = null;
@@ -197,16 +199,6 @@
   function updateWhatsapp() {
     const wa = root.querySelector('[data-act="whatsapp"]');
     if (wa) wa.href = "https://wa.me/?text=" + enc(shareText() + "\n" + shareUrl());
-  }
-
-  // a name typed but not entered still counts once the plan is sent on
-  function commitPendingWho(redraw) {
-    const input = root.querySelector('[data-form="who"] input');
-    const n = input ? input.value.trim().replace(/,/g, " ").slice(0, 30) : "";
-    if (!n) return;
-    input.value = "";
-    if (!plan.who.includes(n)) plan.who.push(n);
-    save("who", redraw);
   }
 
   // ---------- rendering ----------
@@ -247,7 +239,7 @@
       `<li class="jr-stop jr-own"><p class="jr-time">${hm(v.start)}<span>${hm(v.end)}</span></p>` +
       `<span class="jr-node" aria-hidden="true"></span><div class="jr-card">${thumbHtml(v)}<div class="jr-body">` +
       `<p class="jr-kind">your own stop</p><h3 class="jr-title">${esc(v.name)}</h3>` +
-      `<p class="jr-meta">${esc(v.label || (v.ll ? "pinned on the map" : ""))}</p>${tools}</div></div></li>`
+      `<p class="jr-meta">${esc(ownPlace(v) || (v.ll ? "pinned on the map" : ""))}</p>${tools}</div></div></li>`
     );
   }
 
@@ -293,7 +285,7 @@
         prev = v;
         if (v.ll) {
           prevLL = v.ll;
-          prevPlace = v.ev ? v.ev.p : v.label;
+          prevPlace = v.ev ? v.ev.p : v.label || v.pc;
         }
       }
     });
@@ -327,40 +319,6 @@
       dist >= 0.5 ? `~${dist.toFixed(1)} km between` : "",
     ].filter(Boolean);
     return bits.map((b) => `<span>${esc(b)}</span>`).join("");
-  }
-
-  function whoHtml() {
-    const chips = plan.who
-      .map(
-        (n, i) =>
-          `<li class="jr-person"><span class="jr-avatar" style="--h:${hue(n)}">${esc(initials(n))}</span>${esc(n)}` +
-          (passed ? "" : `<button type="button" class="jr-x" data-act="unwho" data-i="${i}" aria-label="take ${esc(n)} off">×</button>`) +
-          "</li>"
-      )
-      .join("");
-    const add = passed
-      ? ""
-      : `<li><form class="jr-who-add" data-form="who"><input name="who" maxlength="30" autocomplete="given-name" ` +
-        `placeholder="${plan.who.length ? "+ add your name" : "+ add your name first"}" aria-label="your name"></form></li>`;
-    return (
-      `<div class="jr-who"><p class="jr-label">who's coming</p><ul class="jr-people">${chips}${add}</ul>` +
-      (plan.who.length && !passed ? '<p class="jr-hint">add your name, then send the link on — the plan lives in it</p>' : "") +
-      "</div>"
-    );
-  }
-
-  function initials(n) {
-    return n
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((w) => w[0].toUpperCase())
-      .join("");
-  }
-  function hue(n) {
-    let h = 0;
-    for (const c of n) h = (h * 31 + c.charCodeAt(0)) % 360;
-    return h;
   }
 
   function bookHtml(views) {
@@ -414,7 +372,6 @@
       (passed
         ? `<h2 class="jr-plan-name">${esc(title)}</h2>`
         : `<label class="jr-label" for="jr-name">your day</label><input id="jr-name" class="jr-plan-name" value="${esc(plan.name)}" placeholder="name your day (optional)" maxlength="60" data-form="name">`) +
-      whoHtml() +
       `</div>` +
       `<div class="jr-sum">${summary(views)}</div>` +
       `<div class="jr-tabs" role="tablist" aria-label="view">` +
@@ -516,7 +473,7 @@
     const lines = (views || ordered())
       .filter((v) => !v.gone)
       .map((v) => `${hm(v.start)} ${v.ev ? v.ev.t : v.name}`);
-    return `${name}\n${lines.join("\n")}\n\nAdd your name and pass it on:`;
+    return `${name}\n${lines.join("\n")}\n\nThe plan (swap anything you like):`;
   }
 
   function status(msg) {
@@ -581,7 +538,7 @@
     ordered()
       .filter((v) => !v.gone)
       .forEach((v, i) => {
-        const where = v.ev ? [v.ev.p, v.ev.ad].filter(Boolean).join(", ") : v.label || "";
+        const where = v.ev ? [v.ev.p, v.ev.ad].filter(Boolean).join(", ") : ownPlace(v);
         const desc = v.ev ? `${v.ev.u}${v.ev.x ? "\nTickets: " + v.ev.x : ""}` : `Part of our day: ${shareUrl()}`;
         lines.push(
           "BEGIN:VEVENT",
@@ -695,8 +652,15 @@
         : next
           ? Math.max(8 * 60, Math.floor((next.start - 75) / 15) * 15)
           : 12 * 60;
+    const seenPlace = new Set();
     const nearChips = views
       .filter((v) => v.ev && v.ll)
+      .filter((v) => {
+        const k = v.ev.p || v.ev.t;
+        if (seenPlace.has(k)) return false;
+        seenPlace.add(k);
+        return true;
+      })
       .slice(0, 4)
       .map((v) => `<button type="button" class="jr-chip" data-near="${esc(v.id)}">near ${esc(v.ev.p || v.ev.t.slice(0, 24))}</button>`)
       .join("");
@@ -723,9 +687,12 @@
       `<label class="jr-field"><span>for</span><select name="mins">${[30, 45, 60, 90, 120, 180, 240]
         .map((m) => `<option value="${m}"${(editing ? editing.mins : 60) === m ? " selected" : ""}>${m < 60 ? m + " min" : m / 60 + (m === 60 ? " hour" : " hours")}</option>`)
         .join("")}</select></label></div>` +
-      `<label class="jr-field"><span>where <em>(optional)</em></span><input name="place" maxlength="120" placeholder="a postcode, or a place name" value="${esc(editing ? editing.label : "")}"></label>` +
+      `<label class="jr-field"><span>place <em>(optional)</em></span><input name="place" maxlength="120" autocomplete="off" placeholder="start typing — a café, a park, a pub…" value="${esc(editing ? editing.label : "")}"></label>` +
+      `<ul class="jr-suggest" data-suggest hidden></ul>` +
+      `<label class="jr-field jr-field-pc"><span>postcode <em>(optional)</em></span><input name="pc" maxlength="10" autocomplete="off" placeholder="e.g. E8 3PH" value="${esc(editing ? editing.pc || "" : "")}"></label>` +
       (nearChips ? `<div class="jr-chips">${nearChips}</div>` : "") +
-      `<p class="jr-hint">A UK postcode puts it on the map and in the travel times. It's looked up at postcodes.io and is only ever stored in your link.</p>` +
+      `<p class="jr-pinned" data-pinned${editing && editing.ll ? "" : " hidden"}>📍 on the map</p>` +
+      `<p class="jr-hint">Pick a suggested place, or give a postcode, to put it on the map and in the travel times. Places are looked up at OpenStreetMap (photon.komoot.io) and postcodes at postcodes.io; what you add is only ever stored in your link.</p>` +
       `<input type="hidden" name="lat" value="${editing && editing.ll ? editing.ll[0] : ""}"><input type="hidden" name="lng" value="${editing && editing.ll ? editing.ll[1] : ""}">` +
       `<p class="jr-status" data-sheet-status></p>` +
       `<button type="submit" class="jr-cta" value="own">${editing ? "save" : "add to the day"}</button></div>` +
@@ -763,18 +730,87 @@
     if (near) {
       const e = POOL.get(near.dataset.near);
       if (e && e.ll) {
-        sheet.querySelector('[name="place"]').value = "near " + (e.p || e.t);
-        sheet.querySelector('[name="lat"]').value = e.ll[0];
-        sheet.querySelector('[name="lng"]').value = e.ll[1];
+        setPlace("near " + (e.p || e.t), "", e.ll);
       }
+      return;
+    }
+    const sug = t.closest("[data-place]");
+    if (sug) {
+      const r = suggestions[+sug.dataset.place];
+      if (r) setPlace(r.name, r.pc, r.ll);
+      hideSuggest();
     }
   });
 
-  // a typed place drops the pin picked from a chip
+  function setPlace(name, pc, ll) {
+    const f = sheet.querySelector("form");
+    if (name != null) f.place.value = name;
+    if (pc != null) f.pc.value = pc;
+    f.lat.value = ll ? ll[0] : "";
+    f.lng.value = ll ? ll[1] : "";
+    const pin = sheet.querySelector("[data-pinned]");
+    if (pin) pin.hidden = !ll;
+  }
+
+  // ---------- place search (OpenStreetMap, via Photon: free, no key) ----------
+
+  let suggestions = [];
+  let suggestTimer = 0;
+  let suggestSeq = 0;
+  const LONDON_BBOX = "-0.56,51.28,0.33,51.70";
+
+  function hideSuggest() {
+    const ul = sheet.querySelector("[data-suggest]");
+    if (ul) ul.hidden = true;
+  }
+
+  async function searchPlaces(q) {
+    const seq = ++suggestSeq;
+    const url =
+      "https://photon.komoot.io/api/?limit=5&lang=en&lat=51.507&lon=-0.128&bbox=" + LONDON_BBOX + "&q=" + enc(q);
+    let feats = [];
+    try {
+      const r = await fetch(url);
+      feats = (await r.json()).features || [];
+    } catch (_) {
+      return;
+    }
+    if (seq !== suggestSeq) return; // a newer search has gone out
+    suggestions = feats
+      .map((f) => {
+        const p = f.properties || {};
+        const c = (f.geometry && f.geometry.coordinates) || [];
+        const street = [p.housenumber, p.street].filter(Boolean).join(" ");
+        return {
+          name: p.name || street,
+          detail: [p.name ? street : "", p.district || p.locality || p.city].filter(Boolean).join(", "),
+          pc: p.postcode || "",
+          ll: c.length === 2 ? [+c[1].toFixed(5), +c[0].toFixed(5)] : null,
+        };
+      })
+      .filter((r) => r.name && r.ll);
+    const ul = sheet.querySelector("[data-suggest]");
+    if (!ul) return;
+    ul.innerHTML = suggestions
+      .map(
+        (r, i) =>
+          `<li><button type="button" data-place="${i}"><strong>${esc(r.name)}</strong>` +
+          `<span>${esc([r.detail, r.pc].filter(Boolean).join(" · "))}</span></button></li>`
+      )
+      .join("");
+    ul.hidden = !suggestions.length;
+  }
+
+  // typing a place or a postcode drops the pin until one is picked or found
   sheet.addEventListener("input", (ev) => {
-    if (ev.target.name === "place") {
-      sheet.querySelector('[name="lat"]').value = "";
-      sheet.querySelector('[name="lng"]').value = "";
+    const n = ev.target.name;
+    if (n !== "place" && n !== "pc") return;
+    setPlace(null, null, null);
+    if (n === "place") {
+      clearTimeout(suggestTimer);
+      const q = ev.target.value.trim();
+      if (q.length < 3) return hideSuggest();
+      suggestTimer = setTimeout(() => searchPlaces(q), 300);
     }
   });
 
@@ -786,15 +822,24 @@
     const name = f.name.value.trim();
     if (!name) return f.name.focus();
     const [h, m] = f.start.value.split(":").map(Number);
-    const place = f.place.value.trim();
+    let place = f.place.value.trim();
+    let pc = f.pc.value.trim().toUpperCase();
+    // a postcode typed into the place box
+    if (!pc && POSTCODE.test(place)) {
+      pc = place.toUpperCase();
+      place = "";
+    }
     let ll = f.lat.value && f.lng.value ? [+f.lat.value, +f.lng.value] : null;
-    if (!ll && POSTCODE.test(place)) {
+    if (!ll && POSTCODE.test(pc)) {
       const st = sheet.querySelector("[data-sheet-status]");
       st.textContent = "finding that postcode…";
       try {
-        const r = await fetch("https://api.postcodes.io/postcodes/" + enc(place.replace(/\s+/g, "")));
+        const r = await fetch("https://api.postcodes.io/postcodes/" + enc(pc.replace(/\s+/g, "")));
         const j = await r.json();
-        if (j && j.result) ll = [+j.result.latitude.toFixed(5), +j.result.longitude.toFixed(5)];
+        if (j && j.result) {
+          ll = [+j.result.latitude.toFixed(5), +j.result.longitude.toFixed(5)];
+          pc = j.result.postcode || pc;
+        }
         else {
           st.textContent = "couldn't find that postcode — saved without a pin";
         }
@@ -802,7 +847,7 @@
         st.textContent = "couldn't look that up — saved without a pin";
       }
     }
-    const stop = { type: "c", start: (h || 0) * 60 + (m || 0), mins: +f.mins.value, name, label: place, ll };
+    const stop = { type: "c", start: (h || 0) * 60 + (m || 0), mins: +f.mins.value, name, label: place, pc, ll };
     if (sheet.dataset.edit !== "") plan.stops[+sheet.dataset.edit] = stop;
     else plan.stops.push(stop);
     sheet.close();
@@ -818,12 +863,10 @@
     if (!b) return;
     const act = b.dataset.act;
     if (act === "whatsapp") {
-      commitPendingWho(false); // a redraw would pull the link from under the tap
       updateWhatsapp();
       count("whatsapp");
       return; // the link itself does the rest
     }
-    if (act === "share" || act === "copy") commitPendingWho(true);
     ev.preventDefault();
     if (act === "mode") {
       mode = b.dataset.mode;
@@ -838,13 +881,10 @@
       openSheet({ editIndex: +b.dataset.i });
     } else if (act === "add") {
       openSheet({ after: +b.dataset.after });
-    } else if (act === "unwho") {
-      plan.who.splice(+b.dataset.i, 1);
-      save("unwho");
     } else if (act === "plan") {
       const p = parse(DATA.plans[+b.dataset.i].frag);
       if (p) {
-        plan = { ...p, name: plan.name, who: plan.who };
+        plan = { ...p, name: plan.name };
         save("plan-" + b.dataset.i);
       }
     } else if (act === "blank") {
@@ -858,18 +898,6 @@
     } else if (act === "ics") {
       downloadIcs();
     }
-  });
-
-  root.addEventListener("submit", (ev) => {
-    const f = ev.target.closest("[data-form='who']");
-    if (!f) return;
-    ev.preventDefault();
-    const n = f.who.value.trim().replace(/,/g, " ").slice(0, 30);
-    if (!n) return;
-    if (!plan.who.includes(n)) plan.who.push(n);
-    save("who");
-    const again = root.querySelector('[data-form="who"] input');
-    if (again) again.focus();
   });
 
   root.addEventListener("change", (ev) => {

@@ -5066,8 +5066,8 @@ def when_page(which: str, events: list[dict]) -> str:
 # psyconnect only (features.journeys). Each weekend day gets a page at
 # /journeys/<date>/ suggesting a chain of gatherings that fit one day and sit
 # near each other. journeys.js (in the site overlay) turns that page into an
-# editor: swap events, add your own stops (lunch, a café, a garden), name
-# who's coming, and share.
+# editor: swap events, add your own stops (lunch, a café, a garden), and
+# share.
 #
 # The plan travels in the URL *fragment* (#d=…&s=…), which browsers never
 # send to a server: shared plans need no database, and an address typed into
@@ -5077,9 +5077,8 @@ def when_page(which: str, events: list[dict]) -> str:
 # Fragment format (journeys.js parses and writes the same):
 #   d=YYYY-MM-DD             the day
 #   n=<name>                 optional plan name (percent-encoded)
-#   w=<name>,<name>          optional who's coming (each percent-encoded)
 #   s=<stop>,<stop>          stops; "e<id>" = an event, "c<f>;<f>;…" = your
-#                            own stop: HHMM;minutes;name;place label;lat;lng,
+#                            own stop: HHMM;minutes;name;place;lat;lng;postcode,
 #                            each field percent-encoded (so "," and ";" in a
 #                            name can't split it)
 
@@ -5489,12 +5488,11 @@ _JOURNEY_HOW = """
     <ol>
       <li><strong>Start from a suggestion</strong> — gatherings that fit one
       day and sit close enough to get between.</li>
-      <li><strong>Make it yours</strong> — swap any event, add your own stops
-      (lunch, a café, a fire jam, an afternoon in someone's garden), and add
-      the names of who's coming.</li>
-      <li><strong>Send it round</strong> — the whole plan lives in the link.
-      Friends open it, add their name, and pass it on. Book each ticket from
-      the list, and put the day in your calendar in one go.</li>
+      <li><strong>Make it yours</strong> — swap any event and add your own
+      stops: lunch, a café, a fire jam, an afternoon in someone's garden.</li>
+      <li><strong>Send it round</strong> — the whole plan lives in the link,
+      so friends see exactly what you made. Book each ticket from the list,
+      and put the day in your calendar in one go.</li>
     </ol>
   </section>"""
 
