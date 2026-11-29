@@ -1480,6 +1480,16 @@ APP_CONTENT: dict[str, dict] = {
             "Short guides to each practice, from cacao to contact improv.",
             "Your saved events still work offline.",
         ],
+        # (file stem in the overlay's screens/, alt text); each has a -light
+        # and a -dark JPEG, swapped with the site's theme
+        "screens": [
+            ("app-list", "The events list: top picks, a day picker, practice chips "
+             "and tomorrow's events"),
+            ("app-detail", "An event page with save, remind me, add to calendar "
+             "and get tickets"),
+            ("app-guide", "The ecstatic dance guide, with a follow button and "
+             "upcoming sessions"),
+        ],
         "faq": [
             ("Where do the listings come from?",
              "From organisers' own pages and ticketing platforms, checked "
@@ -5203,6 +5213,18 @@ def app_page(c: dict) -> str:
     contact = "hello@psyconnect.london"
     lead_html = lead_paragraphs_html(c["lead"])
     features = "".join(f"<li>{esc(f)}</li>" for f in c["features"])
+    # both themes' images in the markup; CSS shows the one matching the
+    # site's light/dark choice (a hidden lazy image isn't downloaded)
+    shots = "".join(
+        f'<figure class="app-shot">'
+        f'<img class="app-shot-light" src="../screens/{stem}-light.jpg" alt="{esc(alt)}" '
+        f'width="560" height="1217" loading="{"eager" if i == 0 else "lazy"}">'
+        f'<img class="app-shot-dark" src="../screens/{stem}-dark.jpg" alt="{esc(alt)}" '
+        f'width="560" height="1217" loading="lazy">'
+        f"</figure>"
+        for i, (stem, alt) in enumerate(c.get("screens", []))
+    )
+    shots_html = f'<div class="app-shots">{shots}</div>' if shots else ""
     faq = "".join(
         f'<h3 class="static-faq-q">{esc(q)}</h3><p class="static-lead">{esc(a)}</p>'
         for q, a in c["faq"]
@@ -5225,6 +5247,7 @@ def app_page(c: dict) -> str:
     <div class="static-intro static-app">
       {lead_html}
       {cta}
+      {shots_html}
       <h2 class="static-lead-head">what it does</h2>
       <ul class="static-lead static-app-list">{features}</ul>
       <h2 class="static-lead-head">help and support</h2>
