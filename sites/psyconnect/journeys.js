@@ -244,7 +244,7 @@
       const e = POOL.get(s.id);
       if (!e) return { ...s, gone: true, start: null, end: null, ll: null };
       // a meeting point set on the map wins over the listing's location
-      return { ...s, ev: e, start: clock(e.s), end: clock(e.e), ll: s.ll || e.ll, moved: !!s.ll };
+      return { ...s, ev: e, start: clock(e.s), end: clock(e.e), ll: s.ll || e.ll, moved: !!s.ll, rough: !s.ll && !!e.ap && !!e.ll };
     }
     return { ...s, end: s.start + s.mins };
   }
@@ -268,8 +268,11 @@
     return;
   }
   if (!plan) plan = parse(DATA.plans[0] && DATA.plans[0].frag) || { day: DAY, name: "", stops: [] };
-  // someone sent this: show the plan, not the planning tools around it
-  const sharedView = !!plan.shared;
+  // someone sent this: show the plan, not the planning tools around it —
+  // unless it's one of your own (you made its link on this device), and
+  // only until the first change, when it becomes your own version
+  const mineFrag = encode(plan);
+  let sharedView = !!plan.shared && !readMine().some((x) => x.f === mineFrag);
   if (sharedView) document.body.classList.add("jr-shared-view");
   let mode = "path";
   let map = null;
@@ -282,6 +285,11 @@
   else if (WIDE.addListener) WIDE.addListener(onWide);
 
   function save(what, redraw = true) {
+    if (sharedView) {
+      sharedView = false;
+      document.body.classList.remove("jr-shared-view");
+      redraw = true;
+    }
     try {
       history.replaceState(null, "", encode(plan));
     } catch (_) {
@@ -346,7 +354,7 @@
     // no short-link service (or it failed): the long link still works
     short = { frag, url: url || shareUrl() };
     count(url ? "link-short" : "link-long");
-    rememberMine({ u: short.url, n: plan.name, d: DAY, l: DATA.label, t: Date.now() });
+    rememberMine({ u: short.url, f: frag, n: plan.name, d: DAY, l: DATA.label, t: Date.now() });
     render();
     const input = root.querySelector("[data-select]");
     if (input) input.select();
@@ -372,8 +380,8 @@
       ? ""
       : v.type === "e"
         ? `<div class="jr-tools"><button type="button" class="jr-tool" data-act="swap" data-i="${idx}">swap</button>` +
-          // (no place at all: the flag below carries the button)
-          (v.ev && (v.moved || (!v.ev.pc && v.ll))
+          // (no place, or only a rough one: the flag below carries the button)
+          (v.ev && (v.moved || (!v.ev.pc && v.ll && !v.rough))
             ? `<button type="button" class="jr-tool" data-act="pin" data-i="${idx}">${v.moved ? "move the meeting point" : "set the meeting point"}</button>`
             : "") +
           `<button type="button" class="jr-tool" data-act="remove" data-i="${idx}" aria-label="remove from the day">remove</button></div>`
@@ -396,7 +404,11 @@
           ? `<p class="jr-flag">📍 Not on the map — the listing doesn't say exactly where.` +
             (passed ? "" : ` <button type="button" class="jr-flag-btn" data-act="pin" data-i="${idx}">set the meeting point</button>`) +
             `</p>`
-          : "";
+          : v.rough
+            ? `<p class="jr-flag jr-flag-rough">📍 Rough location — worked out from the listing's address, so the pin may not be the door. Check the event page before you go.` +
+              (passed ? "" : ` <button type="button" class="jr-flag-btn" data-act="pin" data-i="${idx}">set the exact spot</button>`) +
+              `</p>`
+            : "";
       return (
         `<li class="jr-stop jr-event"${v.pin ? ` data-pin="${v.pin}"` : ""}><p class="jr-time">${hm(v.start)}<span>${hm(v.end)}</span></p>` +
         `<span class="jr-node" aria-hidden="true">${v.pin || ""}</span><div class="jr-card">${thumbHtml(v)}<div class="jr-body">` +
@@ -429,6 +441,7 @@
     items.push(`<li class="jr-gap jr-gap-edge">${addHtml(-1, "add something before")}</li>`);
     let prevLL = null;
     let prevPlace = "";
+    let prevRough = false;
     let prev = null;
     views.forEach((v, i) => {
       if (prev && !v.gone) {
@@ -445,6 +458,7 @@
         const spare = need != null && gap - need >= 45 ? `${gap - need} min free` : "";
         items.push(
           `<li class="jr-leg${warn ? " jr-tight" : ""}"><span class="jr-leg-text">${into ? "" : esc((outOf && leg && prevPlace ? `from ${prevPlace}: ` : "") + legText(leg))}` +
+            (leg && (v.rough || prevRough) ? ` <span class="jr-rough-note">· approximate, one end's a rough location</span>` : "") +
             (warn ? ` <strong class="jr-warn">· ${esc(warn)}</strong>` : spare ? ` <span class="jr-spare">· ${esc(spare)}</span>` : "") +
             `</span>${into ? "" : routeLinks(prevLL, v.ll, leg)}${addHtml(i - 1, "add a stop here")}</li>`
         );
@@ -455,6 +469,7 @@
         if (v.ll) {
           prevLL = v.ll;
           prevPlace = v.ev ? v.ev.p : v.label || v.pc;
+          prevRough = !!v.rough;
         }
       }
     });
@@ -555,9 +570,7 @@
     root.classList.toggle("jr-wide", wide);
     const title = plan.name || `A day together, ${DATA.label}`;
     const head = sharedView
-      ? (passed
-          ? ""
-          : `<p class="jr-shared-note">Someone's shared this day with you. Book your places from the list below — or swap anything to make your own version and send it back.</p>`)
+      ? ""
       : passed
         ? `<h2 class="jr-plan-name">${esc(title)}</h2>`
         : `<label class="jr-label" for="jr-name">your day</label><input id="jr-name" class="jr-plan-name" value="${esc(plan.name)}" placeholder="name your day (optional)" maxlength="60" data-form="name">`;
@@ -624,16 +637,17 @@
       for (const g of groups.values()) {
         const nums = g.items.map((x) => x.n).join("·");
         const own = g.items.every((x) => x.v.type === "c");
+        const rough = g.items.every((x) => x.v.rough);
         const w = 30 + 14 * (g.items.length - 1);
         const icon = window.L.divIcon({
           className: "",
-          html: `<span class="jr-pin${own ? " own" : ""}" style="width:${w}px;border-radius:15px">${nums}</span>`,
+          html: `<span class="jr-pin${own ? " own" : ""}${rough ? " rough" : ""}" style="width:${w}px;border-radius:15px">${nums}</span>`,
           iconSize: [w, 30],
           iconAnchor: [w / 2, 15],
         });
-        const popup = g.items
-          .map(({ v }) => `<strong>${hm(v.start)}–${hm(v.end)}</strong> ${esc(v.ev ? v.ev.t : v.name)}`)
-          .join("<br>");
+        const popup =
+          g.items.map(({ v }) => `<strong>${hm(v.start)}–${hm(v.end)}</strong> ${esc(v.ev ? v.ev.t : v.name)}`).join("<br>") +
+          (rough ? `<br><span class="jr-rough-note">rough location — check the event page</span>` : "");
         const where = g.items.map(({ v }) => (v.ev ? v.ev.p : ownPlace(v))).find(Boolean);
         const marker = window.L.marker(g.ll, { icon })
           .bindPopup(popup + (where ? `<br><span class="jr-dim">${esc(where)}</span>` : ""), { autoPan: false })

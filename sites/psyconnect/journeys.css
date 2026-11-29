@@ -49,17 +49,6 @@
   display: none;
 }
 
-.jr-shared-note {
-  margin: 0;
-  padding: 0.75rem 1rem;
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--peach) 9%, transparent);
-  border: 1px solid color-mix(in srgb, var(--peach) 25%, transparent);
-  color: var(--ink);
-  font-size: 0.92rem;
-  line-height: 1.45;
-}
-
 /* ---------- other weekend days ---------- */
 
 .jr-days {
@@ -401,7 +390,7 @@ input.jr-plan-name:focus {
   color: var(--peach);
 }
 
-/* a gathering we couldn't pin */
+/* a gathering we couldn't pin, or only roughly */
 .jr-flag {
   margin: 0.45rem 0 0;
   padding: 0.45rem 0.65rem;
@@ -411,6 +400,23 @@ input.jr-plan-name:focus {
   color: var(--ink);
   background: color-mix(in srgb, #c4622d 13%, transparent);
   border: 1px solid color-mix(in srgb, #c4622d 35%, transparent);
+}
+
+.jr-flag-rough {
+  background: color-mix(in srgb, var(--gold) 12%, transparent);
+  border-color: color-mix(in srgb, var(--gold) 40%, transparent);
+}
+
+/* a rough pin on the map: hollow, dashed */
+.jr-pin.rough {
+  background: var(--dusk-0);
+  color: var(--peach);
+  border: 2px dashed var(--peach);
+}
+
+.jr-rough-note {
+  color: var(--gold);
+  font-weight: 600;
 }
 
 .jr-flag-btn {

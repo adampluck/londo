@@ -5442,6 +5442,25 @@ def prepare_journeys(events: list[dict], past: list[dict]) -> None:
             )
 
 
+# Sources that hand over the venue's own coordinates. Everything else is
+# placed by londo/geocode.py from the address text: exact with a full
+# postcode, otherwise a street or a venue name's best match — an estimate.
+JOURNEY_EXACT_GEO_SOURCES = {"eventbrite", "numinity", "luma", "consciouscafe", "soullinkhub", "newspeak"}
+# a pin in the middle of a heath is no meeting point
+_JOURNEY_OPEN_SPACE_RE = re.compile(
+    r"\b(heath|park|common|fields|marshes|woods?|forest|gardens|green|meadows?|reservoir|lido)\b", re.I
+)
+
+
+def journey_rough(event: dict, has_pc: bool) -> bool:
+    """Whether the event's pin is only an estimate of where to go."""
+    if has_pc:
+        return False
+    if event.get("source") not in JOURNEY_EXACT_GEO_SOURCES:
+        return True
+    return bool(_JOURNEY_OPEN_SPACE_RE.search(clean_venue(event) or event.get("venue_name") or ""))
+
+
 _UK_POSTCODE_RE = re.compile(r"\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b", re.I)
 
 
@@ -5455,6 +5474,7 @@ def journey_pool_item(event: dict) -> dict:
     else:
         pm = float(event["price_min"])
     venue = clean_venue(event)
+    has_pc = bool(_UK_POSTCODE_RE.search(f"{event.get('address') or ''} {event.get('venue_name') or ''}"))
     return {
         "id": journey_id(event),
         "t": event["title"],
@@ -5472,7 +5492,9 @@ def journey_pool_item(event: dict) -> dict:
         "img": thumb(event["image_url"], 160) if event.get("image_url") else "",
         # a full postcode pins it well; without one, journeys.js offers
         # "set the meeting point"
-        "pc": bool(_UK_POSTCODE_RE.search(f"{event.get('address') or ''} {event.get('venue_name') or ''}")),
+        "pc": has_pc,
+        # the pin is an estimate: say so, so nobody heads for the wrong door
+        "ap": bool(loc) and journey_rough(event, has_pc),
     }
 
 
