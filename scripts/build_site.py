@@ -2742,9 +2742,21 @@ def stamp(url: str, events: list[dict], past: list[dict] = ()) -> None:
         LASTMOD[url] = max(days)
 
 
+# (url, text) of the Markdown twin of the page page() last rendered, until
+# write_index puts it beside that page's index.html
+_PENDING_MD: tuple[str, str] | None = None
+
+
 def write_index(path: Path, html_text: str) -> None:
+    global _PENDING_MD
     path.mkdir(parents=True, exist_ok=True)
     (path / "index.html").write_text(html_text)
+    if _PENDING_MD:
+        md_url, md = _PENDING_MD
+        _PENDING_MD = None
+        # only beside the page that links to it
+        if f'type="text/markdown" href="{esc(md_url)}"' in html_text:
+            (path / "index.md").write_text(md)
 
 
 def moved_page(canonical: str) -> str:
@@ -2791,7 +2803,17 @@ def page(
     body_class: str = "static-page",
     map_href: str | None = None,
     signup: str = "",
+    markdown: str | None = None,
 ) -> str:
+    global _PENDING_MD
+    # the page's Markdown twin, for AI assistants: linked from the head
+    # here, written next to index.html by write_index
+    if markdown and not SITE.get("noindex") and canonical.endswith("/"):
+        md_url = f"{canonical}index.md"
+        _PENDING_MD = (md_url, markdown)
+        head_extra += (
+            f'\n  <link rel="alternate" type="text/markdown" href="{esc(md_url)}">'
+        )
     # "</" must not appear inside a <script> block: a scraped description
     # containing "</script>" would otherwise break out and execute (XSS)
     ld = (
@@ -4338,6 +4360,7 @@ def event_page(event: dict, past: bool = False) -> str:
             NESTED_PREFIX, "event", event.get("title") or "",
             signup_topic_tags([event], limit=3),
         ),
+        markdown=event_markdown(event, past),
     )
 
 
@@ -4558,6 +4581,15 @@ def listing_page(
         body_class="static-page static-listing",
         map_href=map_href,
         signup=signup_script(css_prefix, kind, label, signup_listing_tags(key, kind, events)),
+        markdown=listing_markdown(
+            seo_title, canonical, paras, events,
+            ahead=ahead if days == 30 else None,
+            past=org["past"] if org else None,
+            faq=faq_items,
+            own_site=org["url"] if org else None,
+        )
+        if other_url != canonical
+        else None,
     )
 
 
@@ -4989,6 +5021,7 @@ def when_page(which: str, events: list[dict]) -> str:
         body_class="static-page static-listing",
         map_href=home_view_url(None, on_map=True),
         signup=signup_script("..", "tonight" if which == "tonight" else "home"),
+        markdown=when_markdown(seo_title, canonical, lead, days),
     )
 
 
@@ -5035,6 +5068,185 @@ def season_page(slug_: str, spec: dict, events: list[dict], past: list[dict]) ->
     return html_, upcoming, so_far + last
 
 
+# ---- Markdown for AI assistants -------------------------------------------
+# Each event and listing page has an index.md twin (linked from its head as
+# rel="alternate" type="text/markdown"), and /llms-full.txt is every
+# upcoming listing on one page. Plain facts first — when, where, price,
+# who, where to book — since that's what an assistant is asked.
+
+
+def _md_text(text: str) -> str:
+    """Link text that can't close the link early."""
+    return re.sub(r"\s+", " ", text.replace("[", "(").replace("]", ")")).strip()
+
+
+def _md_day(event: dict) -> str:
+    start = _start_london(event)
+    day = start.strftime("%A %-d %B")
+    if start.year != datetime.now(LONDON).year:
+        day += start.strftime(" %Y")
+    return day
+
+
+def event_practices(event: dict) -> list[str]:
+    return [
+        PRACTICES[p]["label"]
+        for p in EVENT_PRACTICES.get((event["source"], event["source_id"]), [])
+        if p in PRACTICES
+    ]
+
+
+def event_line_md(event: dict, dated: bool = True, past: bool = False) -> str:
+    """One listing as a Markdown bullet: name, when, where, price, kind."""
+    when = _md_day(event) if dated else ""
+    hours = fmt_time_range(event)
+    when = ", ".join(p for p in (when, hours) if p)
+    place = event_place(event)
+    bits = [when, place, "" if past else fmt_price(event)]
+    kinds = event_practices(event)
+    if kinds:
+        bits.append(", ".join(kinds))
+    return f"- [{_md_text(unicodedata.normalize('NFKC', event['title']))}]({event_url(event)}) — " + " · ".join(
+        b for b in bits if b
+    )
+
+
+def _md_by_day(events: list[dict], level: str = "###") -> list[str]:
+    lines: list[str] = []
+    day = None
+    for e in events:
+        d = _md_day(e)
+        if d != day:
+            day = d
+            lines += ["", f"{level} {d}", ""]
+        lines.append(event_line_md(e, dated=False))
+    return lines
+
+
+def event_markdown(event: dict, past: bool = False) -> str:
+    """An event page as Markdown: the facts as a list, then the blurb."""
+    title = unicodedata.normalize("NFKC", event["title"])
+    venue = event.get("venue_name") or ""
+    address = event.get("address") or ""
+    rest = tidy_address(address, venue) if venue and address and address != venue else address
+    where = ", ".join(p for p in (venue, rest) if p) or "London"
+    if event.get("area") and event["area"] not in where:
+        where += f" ({event['area']} London)"
+    room = venue_page_for(event)
+    if room:
+        where = f"[{_md_text(venue)}]({venue_page_url(room)})" + (f", {rest}" if rest else "")
+    when = _md_day(event)
+    if not event.get("is_all_day"):
+        when += f", {fmt_time_range(event)} (London time)"
+    lines = [f"# {title}", ""]
+    if event.get("hook"):
+        lines += [f"> {_md_text(event['hook'])}", ""]
+    if past:
+        nxt = SERIES_NEXT.get((event["source"], event["source_id"]))
+        lines += [
+            f"This took place on {_md_day(event)}."
+            + (
+                f" The next one is [{_md_text(nxt['title'])}, {_md_day(nxt)}]({event_url(nxt)})."
+                if nxt
+                else ""
+            ),
+            "",
+        ]
+    lines.append(f"- **When:** {when}")
+    lines.append(f"- **Where:** {where}")
+    price = fmt_price(event)
+    if price and not past:
+        lines.append(f"- **Price:** {price}")
+    org = event.get("organizer_name") or ""
+    host_page = organizer_page_for(event)
+    if host_page:
+        lines.append(f"- **Host:** [{_md_text(host_page[1])}]({organizer_page_url(host_page[0])})")
+    elif org:
+        lines.append(f"- **Host:** {_md_text(org)}")
+    kinds = [
+        f"[{PRACTICES[p]['label']}]({practice_url(p)})"
+        for p in EVENT_PRACTICES.get((event["source"], event["source_id"]), [])
+        if p in PRACTICES
+    ]
+    if kinds:
+        lines.append(f"- **Kind:** {', '.join(kinds)}")
+    if not past and event.get("source_url"):
+        lines.append(f"- **Tickets & details:** {event['source_url']}")
+        lines.append(f"- **Add to calendar:** {event_url(event)}{event_slug(event)}.ics")
+    lines.append(f"- **Page:** {event_url(event)}")
+    blocks = description_blocks(event)
+    if blocks:
+        if past:
+            flat = re.sub(r"\s+", " ", " ".join(blocks).replace("**", ""))
+            blocks = [_trim(flat, 420)]
+        lines += ["", "## About", "", "\n\n".join(blocks)]
+    lines += [
+        "",
+        "---",
+        f"Listed on [{display_name()}]({BASE_URL}/), {SITE['tagline'][0].lower()}{SITE['tagline'][1:]}. "
+        "Details come from the host's own listing; check the ticket page before travelling.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def listing_markdown(
+    title: str,
+    canonical: str,
+    paras: list[str],
+    events: list[dict],
+    ahead: list[dict] | None = None,
+    past: list[dict] | None = None,
+    faq: list[tuple[str, str]] | None = None,
+    own_site: str | None = None,
+) -> str:
+    lines = [f"# {title}", "", *[l for p in paras for l in (p, "")]]
+    if own_site:
+        lines += [f"Their own site: {own_site}", ""]
+    lines.append(f"Page: {canonical}")
+    if events:
+        lines += ["", "## Coming up", *_md_by_day(events[:200])]
+    if ahead:
+        lines += ["", "## Further ahead", "", *[event_line_md(e) for e in ahead[:60]]]
+    if past:
+        lines += ["", "## Recently hosted", "", *[event_line_md(e, past=True) for e in past[:20]]]
+    if faq:
+        lines += ["", "## Common questions"]
+        for q, a in faq:
+            lines += ["", f"### {q}", "", a]
+    lines += ["", "---", f"From [{display_name()}]({BASE_URL}/) — every upcoming listing: {BASE_URL}/llms-full.txt"]
+    return "\n".join(lines) + "\n"
+
+
+def when_markdown(title: str, canonical: str, lead: str, days: list[tuple[str, list[dict]]]) -> str:
+    lines = [f"# {title}", "", lead, "", f"Page: {canonical}"]
+    for heading, evs in days:
+        if evs:
+            lines += ["", f"## {heading}", "", *[event_line_md(e, dated=False) for e in evs]]
+    lines += ["", "---", f"From [{display_name()}]({BASE_URL}/) — every upcoming listing: {BASE_URL}/llms-full.txt"]
+    return "\n".join(lines) + "\n"
+
+
+def llms_full_txt(events: list[dict]) -> str:
+    """/llms-full.txt: every upcoming listing, by day, one line each."""
+    now = datetime.now(LONDON)
+    live = [e for e in events if _ends_at(e) > now]
+    lines = [
+        f"# {display_name()} — every upcoming event",
+        "",
+        f"> {SITE['tagline']}. {len(live)} in-person events, gathered from the "
+        f"hosts' own listings and refreshed several times a day. "
+        f"Generated {now:%A %-d %B %Y, %H:%M} London time.",
+        "",
+        "Each line: name (linked to its page), time, venue or area, price, kind. "
+        "Every event page has a Markdown version at its URL + `index.md`, with "
+        "the full address, host, description and ticket link. Times are London time.",
+        "",
+        f"Site guide: {BASE_URL}/llms.txt",
+        *_md_by_day(live, "##"),
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def llms_txt() -> str:
     """/llms.txt: the site in plain Markdown for AI assistants — what it
     is and its evergreen pages, each with a line on what's there."""
@@ -5048,6 +5260,11 @@ def llms_txt() -> str:
         "every event has its own page with the date, venue, price and a "
         "link to book.",
         "",
+        "Every page here has a Markdown version: add `index.md` to its URL "
+        f"(e.g. {BASE_URL}/p/breathwork/index.md). Search the site with "
+        f"`GET {BASE_URL}/.well-known/search?q={{query}}` (results in Markdown).",
+        "",
+        f"- [Every upcoming event, by day, in Markdown]({BASE_URL}/llms-full.txt)",
         f"- [What's on — all upcoming events]({BASE_URL}/)",
     ]
     if _when_pages_on():
@@ -6241,9 +6458,13 @@ def build(outdir: Path) -> None:
     else:
         (outdir / "sitemap.xml").write_text(sitemap)
         (outdir / "llms.txt").write_text(llms_txt())
+        (outdir / "llms-full.txt").write_text(llms_full_txt(events))
         disallow = "Disallow: /join-community/\n" if has_join else ""
+        # Content Signals (contentsignals.org): yes to search and to AI
+        # answers quoting the listings, no to model training
         (outdir / "robots.txt").write_text(
-            f"User-agent: *\nAllow: /\n{disallow}Sitemap: {BASE_URL}/sitemap.xml\n"
+            "User-agent: *\nContent-Signal: search=yes, ai-input=yes, ai-train=no\n"
+            f"Allow: /\n{disallow}Sitemap: {BASE_URL}/sitemap.xml\n"
         )
     print(f"Wrote {len(urls)} pages -> {outdir}")
 
