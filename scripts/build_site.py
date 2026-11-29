@@ -5084,7 +5084,8 @@ def when_page(which: str, events: list[dict]) -> str:
 # Fragment format (journeys.js parses and writes the same):
 #   d=YYYY-MM-DD             the day
 #   n=<name>                 optional plan name (percent-encoded)
-#   s=<stop>,<stop>          stops; "e<id>" = an event, "c<f>;<f>;…" = your
+#   s=<stop>,<stop>          stops; "e<id>" = an event ("e<id>;lat;lng" with
+#                            a meeting point set on the map), "c<f>;<f>;…" = your
 #                            own stop: HHMM;minutes;name;place;lat;lng;postcode,
 #                            each field percent-encoded (so "," and ";" in a
 #                            name can't split it)
@@ -5433,6 +5434,9 @@ def prepare_journeys(events: list[dict], past: list[dict]) -> None:
             )
 
 
+_UK_POSTCODE_RE = re.compile(r"\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b", re.I)
+
+
 def journey_pool_item(event: dict) -> dict:
     """What journeys.js needs of an event, in as few bytes as reads well."""
     loc = _journey_loc(event)
@@ -5458,6 +5462,9 @@ def journey_pool_item(event: dict) -> dict:
         "u": event_url(event),
         "x": with_utm(event.get("source_url") or ""),
         "img": thumb(event["image_url"], 160) if event.get("image_url") else "",
+        # a full postcode pins it well; without one, journeys.js offers
+        # "set the meeting point"
+        "pc": bool(_UK_POSTCODE_RE.search(f"{event.get('address') or ''} {event.get('venue_name') or ''}")),
     }
 
 

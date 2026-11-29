@@ -111,7 +111,11 @@
     for (const tok of (params.s || "").split(",")) {
       if (!tok) continue;
       if (tok[0] === "e") {
-        plan.stops.push({ type: "e", id: tok.slice(1) });
+        // e<id>, or e<id>;lat;lng with a meeting point set on the map
+        const [id, la, lo] = tok.slice(1).split(";");
+        const lat = parseFloat(la);
+        const lng = parseFloat(lo);
+        plan.stops.push({ type: "e", id, ll: isFinite(lat) && isFinite(lng) ? [lat, lng] : null });
       } else if (tok[0] === "c") {
         const f = tok.slice(1).split(";").map(dec);
         const t = /^\d{4}$/.test(f[0]) ? +f[0].slice(0, 2) * 60 + +f[0].slice(2) : 12 * 60;
@@ -136,7 +140,7 @@
     if (plan.name) parts.push("n=" + enc(plan.name));
     const toks = plan.stops.map((s) =>
       s.type === "e"
-        ? "e" + s.id
+        ? "e" + s.id + (s.ll ? `;${s.ll[0].toFixed(5)};${s.ll[1].toFixed(5)}` : "")
         : "c" +
           [
             pad(Math.floor(s.start / 60)) + pad(s.start % 60),
@@ -159,7 +163,8 @@
     if (s.type === "e") {
       const e = POOL.get(s.id);
       if (!e) return { ...s, gone: true, start: null, end: null, ll: null };
-      return { ...s, ev: e, start: clock(e.s), end: clock(e.e), ll: e.ll };
+      // a meeting point set on the map wins over the listing's location
+      return { ...s, ev: e, start: clock(e.s), end: clock(e.e), ll: s.ll || e.ll, moved: !!s.ll };
     }
     return { ...s, end: s.start + s.mins };
   }
@@ -232,6 +237,9 @@
       ? ""
       : v.type === "e"
         ? `<div class="jr-tools"><button type="button" class="jr-tool" data-act="swap" data-i="${idx}">swap</button>` +
+          (v.ev && (!v.ev.pc || v.moved)
+            ? `<button type="button" class="jr-tool" data-act="pin" data-i="${idx}">${v.moved ? "move the meeting point" : "set the meeting point"}</button>`
+            : "") +
           `<button type="button" class="jr-tool" data-act="remove" data-i="${idx}" aria-label="remove from the day">remove</button></div>`
         : `<div class="jr-tools"><button type="button" class="jr-tool" data-act="edit" data-i="${idx}">edit</button>` +
           `<button type="button" class="jr-tool" data-act="remove" data-i="${idx}" aria-label="remove from the day">remove</button></div>`;
@@ -246,11 +254,12 @@
     if (v.type === "e") {
       const e = v.ev;
       const meta = [e.p, e.pr].filter(Boolean).join(" · ");
+      const moved = v.moved ? `<p class="jr-moved">📍 meeting point set on the map</p>` : "";
       return (
         `<li class="jr-stop jr-event"${v.pin ? ` data-pin="${v.pin}"` : ""}><p class="jr-time">${hm(v.start)}<span>${hm(v.end)}</span></p>` +
         `<span class="jr-node" aria-hidden="true">${v.pin || ""}</span><div class="jr-card">${thumbHtml(v)}<div class="jr-body">` +
         `<p class="jr-kind">${esc(e.k)}</p><h3 class="jr-title"><a href="${esc(e.u)}">${esc(e.t)}</a></h3>` +
-        `<p class="jr-meta">${esc(meta)}</p>${tools}</div></div></li>`
+        `<p class="jr-meta">${esc(meta)}</p>${moved}${tools}</div></div></li>`
       );
     }
     return (
@@ -460,15 +469,7 @@
         map = null;
       }
       map = window.L.map(el, { scrollWheelZoom: false }).setView([51.5072, -0.1276], 11);
-      window.L.tileLayer(
-        `https://{s}.basemaps.cartocdn.com/rastertiles/${TILES}/{z}/{x}/{y}{r}.png` + (CARTO_KEY ? `?key=${enc(CARTO_KEY)}` : ""),
-        {
-          attribution:
-            '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, &copy; <a href="https://carto.com/attributions">CARTO</a>',
-          subdomains: "abcd",
-          maxZoom: 19,
-        }
-      ).addTo(map);
+      tileLayer().addTo(map);
       mapLayer = window.L.layerGroup().addTo(map);
       markers = {};
       const pts = [];
@@ -511,16 +512,38 @@
       }
       setTimeout(() => map && map.invalidateSize(), 60);
     };
-    if (window.L) return go();
+    withLeaflet(go, () => (el.innerHTML = '<p class="jr-hint">the map wouldn\'t load — try again later.</p>'));
+  }
+
+  let leafletWaiters = null;
+  function withLeaflet(ok, fail) {
+    if (window.L) return ok();
+    if (leafletWaiters) return leafletWaiters.push([ok, fail]);
+    leafletWaiters = [[ok, fail]];
     const css = document.createElement("link");
     css.rel = "stylesheet";
     css.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
     document.head.appendChild(css);
     const s = document.createElement("script");
     s.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
-    s.onload = go;
-    s.onerror = () => (el.innerHTML = '<p class="jr-hint">the map wouldn\'t load — try again later.</p>');
+    s.onload = () => leafletWaiters.splice(0).forEach(([o]) => o());
+    s.onerror = () => {
+      leafletWaiters.splice(0).forEach(([, f]) => f && f());
+      leafletWaiters = null;
+    };
     document.head.appendChild(s);
+  }
+
+  function tileLayer() {
+    return window.L.tileLayer(
+      `https://{s}.basemaps.cartocdn.com/rastertiles/${TILES}/{z}/{x}/{y}{r}.png` + (CARTO_KEY ? `?key=${enc(CARTO_KEY)}` : ""),
+      {
+        attribution:
+          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, &copy; <a href="https://carto.com/attributions">CARTO</a>',
+        subdomains: "abcd",
+        maxZoom: 19,
+      }
+    );
   }
 
   // ---------- sharing & calendar ----------
@@ -825,8 +848,7 @@
     if (ul) ul.hidden = true;
   }
 
-  async function searchPlaces(q) {
-    const seq = ++suggestSeq;
+  async function photon(q) {
     const url =
       "https://photon.komoot.io/api/?limit=5&lang=en&lat=51.507&lon=-0.128&bbox=" + LONDON_BBOX + "&q=" + enc(q);
     let feats = [];
@@ -834,10 +856,9 @@
       const r = await fetch(url);
       feats = (await r.json()).features || [];
     } catch (_) {
-      return;
+      return null;
     }
-    if (seq !== suggestSeq) return; // a newer search has gone out
-    suggestions = feats
+    return feats
       .map((f) => {
         const p = f.properties || {};
         const c = (f.geometry && f.geometry.coordinates) || [];
@@ -850,6 +871,13 @@
         };
       })
       .filter((r) => r.name && r.ll);
+  }
+
+  async function searchPlaces(q) {
+    const seq = ++suggestSeq;
+    const found = await photon(q);
+    if (!found || seq !== suggestSeq) return; // failed, or a newer search has gone out
+    suggestions = found;
     const ul = sheet.querySelector("[data-suggest]");
     if (!ul) return;
     ul.innerHTML = suggestions
@@ -915,6 +943,114 @@
     save(sheet.dataset.edit !== "" ? "edit-own" : "add-own");
   });
 
+  // ---------- meeting point: pin an event's real spot on a map ----------
+  // For listings whose location is vague ("Hampstead Heath" puts the pin in
+  // the middle of the heath): the spot is kept in the link, for this plan only.
+
+  const pinSheet = document.createElement("dialog");
+  pinSheet.className = "jr-sheet jr-pin-sheet";
+  document.body.appendChild(pinSheet);
+  let pinMap = null;
+  let pinMarker = null;
+  let pinIndex = -1;
+  let pinFound = [];
+  let pinTimer = 0;
+
+  function openPinSheet(i) {
+    const s = plan.stops[i];
+    const e = s && POOL.get(s.id);
+    if (!e) return;
+    pinIndex = i;
+    pinSheet.innerHTML =
+      `<div class="jr-sheet-in">` +
+      `<header class="jr-sheet-head"><h2>where are you meeting?</h2><button type="button" class="jr-x jr-close" data-close aria-label="close">×</button></header>` +
+      `<p class="jr-hint"><strong>${esc(e.t)}</strong> is listed at ${esc(e.p || "an unclear spot")}. Tap the map where the group will actually meet (or search), then drag the pin to fine-tune. It's saved in your link only.</p>` +
+      `<label class="jr-field"><span>search <em>(optional)</em></span><input data-pin-q autocomplete="off" placeholder="e.g. Parliament Hill, Kenwood House…"></label>` +
+      `<ul class="jr-suggest" data-pin-suggest hidden></ul>` +
+      `<div class="jr-pin-map" id="jr-pin-map"></div>` +
+      `<div class="jr-pin-actions"><button type="button" class="jr-cta" data-pin-save disabled>use this spot</button>` +
+      (s.ll ? `<button type="button" class="jr-btn" data-pin-reset>back to the listed location</button>` : "") +
+      `</div></div>`;
+    pinSheet.showModal();
+    count("pin-open");
+    const start = s.ll || e.ll;
+    withLeaflet(
+      () => {
+        if (pinMap) pinMap.remove();
+        pinMap = window.L.map("jr-pin-map", { scrollWheelZoom: true }).setView(start || [51.5072, -0.1276], start ? 15 : 11, { animate: false });
+        tileLayer().addTo(pinMap);
+        pinMarker = null;
+        if (s.ll) placePin(s.ll);
+        else if (e.ll) {
+          // where the listing points, for reference
+          window.L.circleMarker(e.ll, { radius: 7, color: "#8a5f14", weight: 2, fillOpacity: 0.15 })
+            .bindTooltip("listed here", { direction: "top" })
+            .addTo(pinMap);
+        }
+        pinMap.on("click", (ev) => placePin([ev.latlng.lat, ev.latlng.lng]));
+        setTimeout(() => pinMap && pinMap.invalidateSize(), 60);
+      },
+      () => (document.getElementById("jr-pin-map").innerHTML = '<p class="jr-hint">the map wouldn\'t load — try again later.</p>')
+    );
+  }
+
+  function placePin(ll) {
+    if (!pinMap) return;
+    const icon = window.L.divIcon({ className: "", html: '<span class="jr-pin">📍</span>', iconSize: [30, 30], iconAnchor: [15, 15] });
+    if (!pinMarker) {
+      pinMarker = window.L.marker(ll, { icon, draggable: true }).addTo(pinMap);
+    } else pinMarker.setLatLng(ll);
+    const btn = pinSheet.querySelector("[data-pin-save]");
+    if (btn) btn.disabled = false;
+  }
+
+  pinSheet.addEventListener("click", (ev) => {
+    const t = ev.target;
+    if (t === pinSheet || t.closest("[data-close]")) return pinSheet.close();
+    const sug = t.closest("[data-pin-place]");
+    if (sug) {
+      const r = pinFound[+sug.dataset.pinPlace];
+      if (r && pinMap) {
+        pinMap.setView(r.ll, 16, { animate: false });
+        placePin(r.ll);
+      }
+      pinSheet.querySelector("[data-pin-suggest]").hidden = true;
+      return;
+    }
+    const stop = plan.stops[pinIndex];
+    if (t.closest("[data-pin-save]") && pinMarker && stop) {
+      const p = pinMarker.getLatLng();
+      stop.ll = [+p.lat.toFixed(5), +p.lng.toFixed(5)];
+      pinSheet.close();
+      save("pin-set");
+    } else if (t.closest("[data-pin-reset]") && stop) {
+      stop.ll = null;
+      pinSheet.close();
+      save("pin-reset");
+    }
+  });
+
+  pinSheet.addEventListener("input", (ev) => {
+    if (!ev.target.matches("[data-pin-q]")) return;
+    clearTimeout(pinTimer);
+    const q = ev.target.value.trim();
+    const ul = pinSheet.querySelector("[data-pin-suggest]");
+    if (q.length < 3) return (ul.hidden = true);
+    pinTimer = setTimeout(async () => {
+      const found = await photon(q);
+      if (!found) return;
+      pinFound = found;
+      ul.innerHTML = found
+        .map(
+          (r, i) =>
+            `<li><button type="button" data-pin-place="${i}"><strong>${esc(r.name)}</strong>` +
+            `<span>${esc([r.detail, r.pc].filter(Boolean).join(" · "))}</span></button></li>`
+        )
+        .join("");
+      ul.hidden = !found.length;
+    }, 300);
+  });
+
   // ---------- events on the page ----------
 
   root.addEventListener("click", (ev) => {
@@ -940,6 +1076,8 @@
       openSheet({ swapIndex: +b.dataset.i });
     } else if (act === "edit") {
       openSheet({ editIndex: +b.dataset.i });
+    } else if (act === "pin") {
+      openPinSheet(+b.dataset.i);
     } else if (act === "add") {
       openSheet({ after: +b.dataset.after });
     } else if (act === "plan") {

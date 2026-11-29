@@ -394,8 +394,43 @@ input.jr-plan-name:focus {
   color: var(--ink-dim);
 }
 
+.jr-moved {
+  margin: 0.2rem 0 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--peach);
+}
+
+.jr-pin-map {
+  height: min(52vh, 420px);
+  margin-top: 0.8rem;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--card-edge);
+  background: var(--dusk-1);
+}
+
+.jr-pin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-top: 0.9rem;
+}
+
+.jr-sheet .jr-pin-actions .jr-cta {
+  margin: 0;
+  width: auto;
+}
+
+.jr-cta:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .jr-tools {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.35rem;
   margin-top: 0.5rem;
 }
