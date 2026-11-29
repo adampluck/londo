@@ -5095,6 +5095,10 @@ JOURNEY_BUFFER = 10  # minutes to spare on top of the travel estimate
 JOURNEY_UNKNOWN_TRAVEL = 30  # either end has no location
 JOURNEY_PAST_DAYS = 30  # shared links to a past day keep rendering this long
 JOURNEY_POOL: dict[date, list[dict]] = {}
+# content hashes of journeys.js/.css, for ?v= on their links: Cloudflare
+# tells browsers to keep scripts 4 hours, and an old journeys.js against a
+# new page (or the reverse) draws the wrong thing
+JOURNEY_ASSET_V: dict[str, str] = {}
 JOURNEY_PLANS: dict[date, list[dict]] = {}
 # event key -> the fragment of the best day built around it ("plan a day
 # around this" on its page)
@@ -5610,7 +5614,6 @@ def journey_day_page(day: date) -> str:
         f"This day has been and gone. <a href=\"{journeys_url()}\">Plan another →</a></p>"
     )
     body = f"""
-  {static_controls(home_date_strip_html(), None, "journeys")}
   <header class="static-list-head jr-head">
     <p class="static-kicker"><a href="{BASE_URL}/">← all events</a> · <a href="{journeys_url()}">journeys</a> · {esc(label)}</p>
     <h1 class="static-title">A day together, {esc(label)}</h1>
@@ -5622,7 +5625,7 @@ def journey_day_page(day: date) -> str:
   <script type="application/json" id="journey-data">{journey_data_json(day, pool, plans)}</script>
   {_JOURNEY_HOW}
   <p class="static-back"><a href="{journeys_url()}">← all journeys</a></p>
-  <script src="{NESTED_PREFIX}/journeys.js" defer></script>"""
+  <script src="{NESTED_PREFIX}/journeys.js?v={JOURNEY_ASSET_V.get("journeys.js", "")}" defer></script>"""
     noindex = passed or not top
     md = None
     if top and not passed:
@@ -5648,12 +5651,36 @@ def journey_day_page(day: date) -> str:
         json_ld=None if noindex else listing_json_ld(seo_title, canonical, lead, top["chain"], []),
         css_prefix=NESTED_PREFIX,
         head_extra=(
-            f'\n  <link rel="stylesheet" href="{NESTED_PREFIX}/journeys.css">'
+            f'\n  <link rel="stylesheet" href="{NESTED_PREFIX}/journeys.css?v={JOURNEY_ASSET_V.get("journeys.css", "")}">'
             + ('\n  <meta name="robots" content="noindex, follow">' if noindex else "")
         ),
         body_class="static-page journey-page",
         signup=signup_script(NESTED_PREFIX, "journeys"),
         markdown=md,
+    )
+
+
+def journey_start_own_html() -> str:
+    """Start an empty day: the next weekend day at once, or pick one."""
+    today = datetime.now(LONDON).date()
+    days = sorted(d for d in JOURNEY_POOL if d >= today)[:6]
+    if not days:
+        return ""
+    blank = lambda d: journey_day_url(d) + f"#d={d.isoformat()}&s="  # noqa: E731
+    picks = "".join(
+        f'<a class="jr-day" href="{blank(d)}" data-goatcounter-click="journeys/start-own">'
+        f'<span>{d:%a}</span><strong>{d.day}</strong><span>{d:%b}</span></a>'
+        for d in days
+    )
+    return (
+        '<section class="jr-start">'
+        '<div class="jr-start-text"><h2 class="jr-section-title">start your own day</h2>'
+        '<p>Pick a weekend day, add the gatherings you fancy and your own stops '
+        'in between, then send it to your people.</p></div>'
+        f'<a class="jr-cta jr-start-cta" href="{blank(days[0])}" data-goatcounter-click="journeys/start-own">'
+        f'start your own — {days[0]:%a %-d %b} →</a>'
+        f'<p class="jr-start-or">or pick a day</p><nav class="jr-days" aria-label="start on another day">{picks}</nav>'
+        "</section>"
     )
 
 
@@ -5689,12 +5716,13 @@ def journeys_index_page() -> str:
         else '<p class="static-lead">No weekend days to plan just yet — check back soon.</p>'
     )
     body = f"""
-  {static_controls(home_date_strip_html(), None, "journeys")}
   <header class="static-list-head jr-head">
     <p class="static-kicker"><a href="{BASE_URL}/">← all events</a> · journeys</p>
     <h1 class="static-title">A day out, together</h1>
     <div class="static-intro"><p class="static-lead">{esc(lead)}</p></div>
   </header>
+  {journey_start_own_html()}
+  <h2 class="jr-section-title">or start from a suggested day</h2>
   {grid}
   {_JOURNEY_HOW}
   <p class="static-back"><a href="{BASE_URL}/">← all of {esc(display_name())}</a></p>"""
@@ -5706,7 +5734,7 @@ def journeys_index_page() -> str:
         DEFAULT_OG_IMAGE,
         body,
         css_prefix="..",
-        head_extra='\n  <link rel="stylesheet" href="../journeys.css">',
+        head_extra=f'\n  <link rel="stylesheet" href="../journeys.css?v={JOURNEY_ASSET_V.get("journeys.css", "")}">',
         body_class="static-page journey-page",
         signup=signup_script("..", "journeys"),
         markdown="\n".join(
@@ -7082,6 +7110,9 @@ def build(outdir: Path) -> None:
             LASTMOD[f"{BASE_URL}/{which}/"] = today
 
     if _journeys_on():
+        for name in ("journeys.js", "journeys.css"):
+            f = outdir / name
+            JOURNEY_ASSET_V[name] = hashlib.sha1(f.read_bytes()).hexdigest()[:10] if f.exists() else ""
         write_index(outdir / "journeys", journeys_index_page())
         urls.append(journeys_url())
         LASTMOD[journeys_url()] = today

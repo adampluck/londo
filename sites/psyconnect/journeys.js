@@ -104,6 +104,8 @@
     const plan = {
       day: /^\d{4}-\d{2}-\d{2}$/.test(params.d || "") ? params.d : DAY,
       name: params.n ? dec(params.n) : "",
+      // opened from a link someone sent (shareUrl adds it; encode() doesn't)
+      shared: params.from === "share",
       stops: [],
     };
     for (const tok of (params.s || "").split(",")) {
@@ -181,6 +183,9 @@
     return;
   }
   if (!plan) plan = parse(DATA.plans[0] && DATA.plans[0].frag) || { day: DAY, name: "", stops: [] };
+  // someone sent this: show the plan, not the planning tools around it
+  const sharedView = !!plan.shared;
+  if (sharedView) document.body.classList.add("jr-shared-view");
   let mode = "path";
   let map = null;
   let mapLayer = null;
@@ -356,7 +361,7 @@
   }
 
   function altsHtml() {
-    if (passed || !DATA.plans.length) return "";
+    if (passed || sharedView || !DATA.plans.length) return "";
     const cards = DATA.plans
       .map(
         (p, i) =>
@@ -374,12 +379,16 @@
   function render() {
     const views = ordered();
     const title = plan.name || `A day together, ${DATA.label}`;
-    root.innerHTML =
-      `<div class="jr-top">` +
-      (passed
+    const head = sharedView
+      ? (plan.name ? `<h2 class="jr-plan-name">${esc(plan.name)}</h2>` : "") +
+        (passed
+          ? ""
+          : `<p class="jr-shared-note">Someone's shared this day with you. Book your places from the list below — or swap anything to make your own version and send it back.</p>`)
+      : passed
         ? `<h2 class="jr-plan-name">${esc(title)}</h2>`
-        : `<label class="jr-label" for="jr-name">your day</label><input id="jr-name" class="jr-plan-name" value="${esc(plan.name)}" placeholder="name your day (optional)" maxlength="60" data-form="name">`) +
-      `</div>` +
+        : `<label class="jr-label" for="jr-name">your day</label><input id="jr-name" class="jr-plan-name" value="${esc(plan.name)}" placeholder="name your day (optional)" maxlength="60" data-form="name">`;
+    root.innerHTML =
+      (head ? `<div class="jr-top">${head}</div>` : "") +
       `<div class="jr-sum">${summary(views)}</div>` +
       `<div class="jr-tabs" role="tablist" aria-label="view">` +
       `<button type="button" role="tab" aria-selected="${mode === "path"}" data-act="mode" data-mode="path">the journey</button>` +
@@ -472,7 +481,7 @@
   // ---------- sharing & calendar ----------
 
   function shareUrl() {
-    return `${DATA.base}/journeys/${DAY}/${encode(plan)}`;
+    return `${DATA.base}/journeys/${DAY}/${encode(plan)}&from=share`;
   }
 
   function shareText(views) {

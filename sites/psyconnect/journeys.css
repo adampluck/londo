@@ -32,6 +32,25 @@
   color: var(--ink);
 }
 
+/* ---------- a plan someone sent you: the plan, not the planning ---------- */
+
+.jr-shared-view .jr-days,
+.jr-shared-view .jr-head .static-intro,
+.jr-shared-view .jr-how {
+  display: none;
+}
+
+.jr-shared-note {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--peach) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--peach) 25%, transparent);
+  color: var(--ink);
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
 /* ---------- other weekend days ---------- */
 
 .jr-days {
@@ -950,6 +969,45 @@ input.jr-plan-name:focus {
 }
 
 /* ---------- how it works & the index ---------- */
+
+.jr-section-title {
+  margin: 2rem 0 0.2rem;
+  font-family: var(--display);
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.jr-start {
+  margin: 1.2rem 0 0.4rem;
+  padding: 1.2rem 1.3rem 0.6rem;
+  border-radius: var(--radius);
+  border: 1.5px dashed color-mix(in srgb, var(--gold) 50%, transparent);
+  background: color-mix(in srgb, var(--gold) 6%, transparent);
+}
+
+.jr-start .jr-section-title {
+  margin-top: 0;
+}
+
+.jr-start-text p {
+  margin: 0.2rem 0 0.9rem;
+  color: var(--ink-dim);
+  font-size: 0.95rem;
+}
+
+.jr-start-cta {
+  display: inline-block;
+  text-decoration: none;
+}
+
+.jr-start-or {
+  margin: 1rem 0 0.4rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ui-label);
+}
 
 .jr-how {
   margin: 2.2rem 0 0;
