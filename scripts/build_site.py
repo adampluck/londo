@@ -6459,6 +6459,27 @@ def build(outdir: Path) -> None:
         (outdir / "sitemap.xml").write_text(sitemap)
         (outdir / "llms.txt").write_text(llms_txt())
         (outdir / "llms-full.txt").write_text(llms_full_txt(events))
+        # The sitemap's pages as their Markdown copies, for Cloudflare's
+        # AI Search crawler ("Specific sitemap" in its parser options):
+        # clean text with no page furniture, and only what's current.
+        # Not in robots.txt — it's for that one crawler.
+        md_urls = [
+            u for u in urls
+            if (outdir / u[len(BASE_URL):].strip("/") / "index.md").exists()
+        ]
+        (outdir / "sitemap-md.xml").write_text(
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+            + "".join(
+                f"  <url><loc>{html.escape(u)}index.md</loc>"
+                + (f"<lastmod>{LASTMOD[u]}</lastmod>" if LASTMOD.get(u) else "")
+                + "</url>\n"
+                for u in md_urls
+            )
+            # the home page's stand-in: every upcoming listing, by day
+            + f"  <url><loc>{BASE_URL}/llms-full.txt</loc><lastmod>{today}</lastmod></url>\n"
+            + "</urlset>\n"
+        )
         disallow = "Disallow: /join-community/\n" if has_join else ""
         # Content Signals (contentsignals.org): yes to search and to AI
         # answers quoting the listings, no to model training
