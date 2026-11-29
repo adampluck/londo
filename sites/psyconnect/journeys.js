@@ -432,8 +432,7 @@
         : `<div class="jr-actions">` +
           `<button type="button" class="jr-cta" data-act="share">send it to your people</button>` +
           `<a class="jr-btn" data-act="whatsapp" href="#" target="_blank" rel="noopener">WhatsApp</a>` +
-          `<button type="button" class="jr-btn" data-act="copy">copy link</button>` +
-          `<button type="button" class="jr-btn" data-act="ics">add the day to your calendar</button></div>` +
+          `<button type="button" class="jr-btn" data-act="copy">copy link</button></div>` +
           `<p class="jr-status" id="jr-status" role="status" aria-live="polite"></p>`) +
       bookHtml(views) +
       altsHtml();
@@ -546,7 +545,7 @@
     );
   }
 
-  // ---------- sharing & calendar ----------
+  // ---------- sharing ----------
 
   function shareUrl() {
     return `${DATA.base}/journeys/${DAY}/${encode(plan)}&from=share`;
@@ -588,67 +587,6 @@
       }
     }
     copyLink();
-  }
-
-  const icsText = (s) => String(s).replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
-  function icsFold(line) {
-    const out = [];
-    let cur = "";
-    for (const ch of line) {
-      if (new TextEncoder().encode(cur + ch).length > 73) {
-        out.push(cur);
-        cur = " " + ch;
-      } else cur += ch;
-    }
-    out.push(cur);
-    return out.join("\r\n");
-  }
-
-  function downloadIcs() {
-    count("ics");
-    const d = DAY.replace(/-/g, "");
-    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
-    // UTC times, as event_ics() writes them: no VTIMEZONE block to need
-    const tz = /^[+-]\d{4}$/.test(DATA.tz || "") ? `${DATA.tz.slice(0, 3)}:${DATA.tz.slice(3)}` : "+00:00";
-    const utc = (iso) => new Date(iso).toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
-    const at = (m) => utc(`${DAY}T${pad(Math.floor(m / 60))}:${pad(m % 60)}:00${tz}`);
-    const lines = [
-      "BEGIN:VCALENDAR",
-      "VERSION:2.0",
-      "PRODID:-//psyconnect//journeys//EN",
-      "CALSCALE:GREGORIAN",
-      "METHOD:PUBLISH",
-    ];
-    ordered()
-      .filter((v) => !v.gone)
-      .forEach((v, i) => {
-        const where = v.ev ? [v.ev.p, v.ev.ad].filter(Boolean).join(", ") : ownPlace(v);
-        const desc = v.ev ? `${v.ev.u}${v.ev.x ? "\nTickets: " + v.ev.x : ""}` : `Part of our day: ${shareUrl()}`;
-        lines.push(
-          "BEGIN:VEVENT",
-          `UID:journey-${d}-${i}-${v.ev ? v.id : enc(v.name).slice(0, 20)}@psyconnect.london`,
-          `DTSTAMP:${stamp}`,
-          `DTSTART:${v.ev ? utc(v.ev.s) : at(v.start)}`,
-          `DTEND:${v.ev ? utc(v.ev.e) : at(Math.min(v.end, 24 * 60 - 1))}`,
-          icsFold(`SUMMARY:${icsText(v.ev ? v.ev.t : v.name)}`),
-          icsFold(`DESCRIPTION:${icsText(desc)}`)
-        );
-        if (where) lines.push(icsFold(`LOCATION:${icsText(where)}`));
-        if (v.ev) lines.push(icsFold(`URL:${v.ev.u}`));
-        lines.push("END:VEVENT");
-      });
-    lines.push("END:VCALENDAR");
-    const blob = new Blob([lines.join("\r\n") + "\r\n"], { type: "text/calendar" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `journey-${DAY}.ics`;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => {
-      URL.revokeObjectURL(a.href);
-      a.remove();
-    }, 1000);
-    status("calendar file saved — open it to add every stop");
   }
 
   // ---------- the add / swap sheet ----------
@@ -1094,8 +1032,6 @@
     } else if (act === "copy") {
       count("copy");
       copyLink();
-    } else if (act === "ics") {
-      downloadIcs();
     }
   });
 

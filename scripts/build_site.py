@@ -5562,8 +5562,7 @@ _JOURNEY_HOW = """
       <li><strong>Make it yours</strong> — swap any event and add your own
       stops: lunch, a café, a fire jam, an afternoon in someone's garden.</li>
       <li><strong>Send it round</strong> — the whole plan lives in the link,
-      so friends see exactly what you made. Book each ticket from the list,
-      and put the day in your calendar in one go.</li>
+      so friends see exactly what you made. Book each ticket from the list.</li>
     </ol>
   </section>"""
 
