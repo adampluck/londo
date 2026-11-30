@@ -667,6 +667,15 @@ PRACTICES = {
                 "of enforced rest with no screen and nothing to do, they work for "
                 "a lot of people.",
             ),
+            (
+                "Can I book a private sound bath or a singing bowl massage?",
+                "Yes, though not through this page: private sound baths and "
+                "singing bowl or sound massage are booked directly with a "
+                "practitioner, at their studio or at home, and cost more than a "
+                "group ticket. Many of the people who lead the group sessions "
+                "listed here also work one-to-one — a group session is a cheap "
+                "way to find someone whose playing you like before booking.",
+            ),
         ],
     },
     "cacao-ceremony": {
@@ -799,6 +808,23 @@ PRACTICES = {
                 "or two before. Mats, blankets and eye masks are usually provided; "
                 "the listing will say if not.",
             ),
+            (
+                "Is a breathwork class different from a breathwork training?",
+                "A class or workshop is a session you come to and breathe in — "
+                "that's what this page lists. A training is a course for people "
+                "who want to facilitate breathwork themselves, usually several "
+                "modules over months; most trainers ask that you've done a fair "
+                "number of sessions first.",
+            ),
+            (
+                "What is holotropic breathwork?",
+                "A long, intense style developed by Stanislav and Christina Grof "
+                "in the 1970s: two to three hours of faster, deeper breathing "
+                "to loud evocative music, done in pairs where one person "
+                "breathes and the other sits beside them, then you swap. In "
+                "London it runs as day or weekend workshops rather than "
+                "evening classes, and asks for a health screen beforehand.",
+            ),
         ],
     },
     "somatics": {
@@ -929,6 +955,32 @@ PRACTICES = {
                 "asks for no belief — closer to a relationship or embodiment "
                 "class than to a religious rite.",
             ),
+            (
+                "Tantra class, workshop or course — what's the difference?",
+                "A class or introduction is two or three hours, one evening or "
+                "afternoon, and the easiest first step. A workshop is usually "
+                "a half or full day on one theme — desire, boundaries, touch "
+                "or sexual energy. A course runs over several weekends or "
+                "weeks and builds a practice, and some are trainings for "
+                "people who want to teach. Starting with a one-off class "
+                "tells you whether a teacher's style suits you before you "
+                "commit to more.",
+            ),
+            (
+                "Are there tantra workshops for couples?",
+                "Yes. Couples' days and partner courses — tantric massage "
+                "courses especially — run every month or two, and they are "
+                "the ones where you work only with the person you came with. "
+                "Most other workshops welcome couples too but rotate partners "
+                "during exercises; a couple can usually ask to stay together.",
+            ),
+            (
+                "What should I wear to a tantra workshop?",
+                "Loose, comfortable clothes you can sit on the floor and move "
+                "in, in layers. Shoes come off at the door. Bring water, and a "
+                "journal if you like to write afterwards — and arrive a little "
+                "early, as most start with a closed circle.",
+            ),
         ],
     },
     "family-constellations": {
@@ -1038,6 +1090,10 @@ PRACTICES = {
             "London has weekly jams — open floors where anyone can dance with "
             "anyone — plus classes for people who want the technique first. "
             "Jams often ask for some prior experience; classes never do.",
+            "It draws dancers, climbers, martial artists and people who have "
+            "never danced at all. A beginners' class or a jam with a taught "
+            "warm-up is the usual way in: within an evening you'll be rolling "
+            "over someone's back and letting them take your weight.",
         ),
         "faq": [
             (
@@ -1059,6 +1115,21 @@ PRACTICES = {
                 "It involves a lot of physical contact but is not romantic or "
                 "sexual, and consent is explicit throughout — you can decline a "
                 "dance or end one at any point without explanation.",
+            ),
+            (
+                "What happens at a contact improvisation jam?",
+                "Most open with a warm-up — rolling on the floor, finding "
+                "balance, a few exercises in pairs or threes. Then the floor "
+                "opens: you dance with whoever you meet, as long or short as "
+                "the dance wants, and step out to rest or watch whenever you "
+                "like. Many jams close with a short circle.",
+            ),
+            (
+                "What should I wear to contact improv?",
+                "Long sleeves and long trousers in something soft that won't "
+                "catch — skin slides on the floor and bare arms get friction "
+                "burns. No jewellery, zips or belts. It's danced barefoot or "
+                "in socks.",
             ),
         ],
     },
