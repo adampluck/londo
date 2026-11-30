@@ -19,7 +19,11 @@
    click, whatever the rules above say.
 
    Interests are never asked for: the tags come from the page, and the
-   worker files the subscriber under them in Kit. */
+   worker files the subscriber under them in Kit.
+
+   Experiments (see "experiments" below, and scripts/signup_report.py):
+   each visitor is in one arm of each test for good, and every GoatCounter
+   event carries the arms as its last path segment. */
 (() => {
   const me = document.currentScript;
   const SITE = (window.LONDO_CONFIG && window.LONDO_CONFIG.SITE) || {};
@@ -116,6 +120,42 @@
       return {};
     }
   }
+
+  // ---- experiments -------------------------------------------------------------
+  // Each visitor is put in one arm of each test, kept in localStorage, and
+  // every GoatCounter event ends in the arms ("ca-mb"), so the funnel can
+  // be split by arm (scripts/signup_report.py). Started 2026-11-30.
+  //   callout  a: a button that opens the card
+  //            b: the email field in the callout itself
+  //   modal    a: the automatic card, centred over a dimmed page
+  //            b: the automatic card slides in at the corner (the foot on a
+  //               phone), the page still usable; at most once a day
+  // (Cards opened by a click are always the centred one.)
+  // ?exp=callout-b,modal-a previews arms without changing the visitor's own.
+  const EXP_KEY = "pc-exp";
+  const ARMS = ["a", "b"];
+  const exp = (() => {
+    let v = {};
+    try { v = JSON.parse(localStorage.getItem(EXP_KEY) || "{}") || {}; } catch {}
+    let fresh = false;
+    for (const k of ["callout", "modal"]) {
+      if (!ARMS.includes(v[k])) {
+        v[k] = Math.random() < 0.5 ? "a" : "b";
+        fresh = true;
+      }
+    }
+    if (fresh) {
+      try { localStorage.setItem(EXP_KEY, JSON.stringify(v)); } catch {}
+    }
+    for (const p of (params.get("exp") || "").split(",")) {
+      const [k, a] = p.split("-");
+      if (k in v && ARMS.includes(a)) v[k] = a;
+    }
+    return v;
+  })();
+  const arms = `c${exp.callout}-m${exp.modal}`;
+  const SLIDE_GAP_MS = 864e5;
+  let tsLoad; // the Turnstile script, loaded once for every form
 
   // ---- where this visitor came from ------------------------------------------
   // Sent with the sign-up so Kit can record the source as UTM tags. Taken
@@ -248,16 +288,48 @@
     const p = document.createElement("p");
     p.className = "pcs-callout-body";
     p.textContent = body;
-    const go = document.createElement("button");
-    go.type = "button";
-    go.className = "pcs-callout-go";
-    go.dataset.signupOpen = "callout";
-    go.textContent = "Get the weekly email";
     const fine = document.createElement("p");
     fine.className = "pcs-callout-fine";
-    fine.textContent = "Free · unsubscribe in one click";
-    box.append(h, p, go, fine);
+    if (exp.callout === "b") {
+      // the form right here: one step fewer than opening the card
+      const f = signupForm("pcs-callout-email", "Count me in");
+      const built = Date.now();
+      let began = 0;
+      f.email.addEventListener("focus", () => { began = began || Date.now(); });
+      fine.append("Free · weekly · unsubscribe anytime · ",
+        el("a", { href: d.privacy || "privacy/" }, "Privacy"));
+      box.classList.add("pcs-callout-inline");
+      box.append(h, p, f.form, fine);
+      wireForm({
+        ...f,
+        how: "-callout",
+        started: () => began || built,
+        onJoined: () => {
+          const t = el("h2", { id: "pcs-callout-title" }, "You’re in");
+          box.replaceChildren(t, el("p", { class: "pcs-callout-body" },
+            "Your first email arrives on Thursday morning."));
+        },
+      });
+    } else {
+      const go = document.createElement("button");
+      go.type = "button";
+      go.className = "pcs-callout-go";
+      go.dataset.signupOpen = "callout";
+      go.textContent = "Get the weekly email";
+      fine.textContent = "Free · unsubscribe in one click";
+      box.append(h, p, go, fine);
+    }
     at[where](box);
+    // seen: half of it on screen, once a page view; the denominator for
+    // both arms of the callout test
+    if ("IntersectionObserver" in window) {
+      const io = new IntersectionObserver((es) => {
+        if (!es.some((x) => x.isIntersecting)) return;
+        io.disconnect();
+        track("seen-callout");
+      }, { threshold: 0.5 });
+      io.observe(box);
+    }
   }
   if (endpoint) {
     if (document.readyState === "loading") addEventListener("DOMContentLoaded", callout, { once: true });
@@ -272,6 +344,9 @@
     if (reader()) return false;
     const s = store();
     if (s.dismissed && Date.now() - s.dismissed < SNOOZE_MS) return false;
+    // the slide-in arm doesn't block the page, so it's often just ignored
+    // rather than closed: once a day, not on every page
+    if (exp.modal === "b" && s.slid && Date.now() - s.slid < SLIDE_GAP_MS) return false;
     return true;
   }
   const auto = autoAllowed();
@@ -335,7 +410,7 @@
   }
 
   // ---- the dialog -----------------------------------------------------------
-  let root, lastFocus, opened, token = "", tokenWait;
+  let root, lastFocus, slid = false;
   // how this card was opened, as a path suffix: "" for the automatic
   // trigger, else "-callout", "-header", "-link"... so shown, dismissed
   // and joined line up per trigger in GoatCounter
@@ -364,78 +439,192 @@
     );
   }
 
-  // GoatCounter events, one path per step and page type, so its dashboard
-  // shows the funnel: signup/shown/event → signup/joined/event
-  function track(step) {
+  // GoatCounter events, one path per step, page type and experiment arms,
+  // so its dashboard shows the funnel: signup/shown/event/ca-ma →
+  // signup/joined/event/ca-ma. count.js loads async, so an early event
+  // waits a little for it.
+  function track(step, tries = 0) {
     const gc = window.goatcounter;
-    if (!gc || !gc.count) return;
+    if (!gc || !gc.count) {
+      if (tries < 8) setTimeout(() => track(step, tries + 1), 1000);
+      return;
+    }
     try {
-      gc.count({ path: `signup/${step}/${kind}`, title: `Sign-up ${step}: ${kind}`, event: true });
+      gc.count({ path: `signup/${step}/${kind}/${arms}`, title: `Sign-up ${step}: ${kind}`, event: true });
     } catch {}
+  }
+
+  // The email field, button, error line, honeypot and Turnstile box: the
+  // same for the card and the callout's own form.
+  function signupForm(id, label) {
+    const email = el("input", {
+      class: "pcs-email", id, type: "email", inputmode: "email",
+      autocomplete: "email", placeholder: "your email", required: "",
+    });
+    const go = el("button", { class: "pcs-go", type: "submit" }, label);
+    const err = el("p", { class: "pcs-err", id: id + "-err", role: "alert" });
+    const ts = el("div", { class: "pcs-ts" });
+    const form = el("form", { novalidate: "" },
+      el("div", { class: "pcs-row" },
+        el("label", { for: id, class: "pcs-sr" }, "Email address"),
+        email, go),
+      err,
+      // honeypot: hidden from people, irresistible to form-filling bots
+      el("input", { class: "pcs-hp", name: "website", tabindex: "-1", autocomplete: "off", "aria-hidden": "true" }),
+      ts);
+    return { form, email, go, err, ts };
+  }
+
+  // Turnstile loads only once an email field has focus — nothing
+  // third-party touches a page that is merely being read.
+  function turnstileReady() {
+    if (window.turnstile) return Promise.resolve(true);
+    if (!tsLoad) {
+      tsLoad = new Promise((resolve) => {
+        window.__pcsTs = () => resolve(true);
+        const s = document.createElement("script");
+        s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?onload=__pcsTs&render=explicit";
+        s.async = true;
+        s.onerror = () => { tsLoad = null; resolve(false); };
+        document.head.append(s);
+      });
+    }
+    return tsLoad;
+  }
+
+  // A form's behaviour: a Turnstile widget of its own (a token is good for
+  // one go), then the post to the worker. how: the trigger's suffix for
+  // GoatCounter; started(): when the visitor turned to it, for the
+  // worker's too-fast check.
+  function wireForm({ form, email, go, err, ts, how, started, onJoined }) {
+    let token = "", tokenWait = null;
+    const label = go.textContent;
+    function challenge() {
+      if (!sitekey || tokenWait) return;
+      tokenWait = turnstileReady().then((ok) => new Promise((resolve) => {
+        if (!ok || !ts.isConnected) return resolve("");
+        window.turnstile.render(ts, {
+          sitekey,
+          appearance: "interaction-only",
+          callback: (t) => { token = t; resolve(t); },
+          "error-callback": () => resolve(""),
+        });
+      }));
+    }
+    email.addEventListener("focus", challenge, { once: true });
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const value = email.value.trim();
+      const say = (msg) => {
+        err.textContent = msg;
+        email.setAttribute("aria-invalid", msg ? "true" : "false");
+        if (msg) email.setAttribute("aria-describedby", err.id);
+      };
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value)) {
+        say("Check that email for a typo?");
+        email.focus();
+        return;
+      }
+      say("");
+      go.disabled = true;
+      go.textContent = "Sending…";
+      challenge();
+      if (!token && tokenWait) {
+        await Promise.race([tokenWait, new Promise((r) => setTimeout(r, 10000))]);
+      }
+      let ok = false, code = "";
+      try {
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: value,
+            kind,
+            page: location.pathname,
+            tags,
+            src: source(),
+            token,
+            website: form.querySelector(".pcs-hp").value,
+            dwellMs: Date.now() - started(),
+          }),
+        });
+        ok = res.ok;
+        if (!ok) code = ((await res.json().catch(() => ({}))).error) || "";
+      } catch {}
+      if (ok) {
+        store({ ...store(), joined: Date.now() });
+        track(`joined${how}`);
+        document.querySelectorAll(".pcs-callout").forEach((n) => n.contains(form) || n.remove());
+        onJoined();
+        return;
+      }
+      track(code === "email" ? "error-email" : "error");
+      go.disabled = false;
+      go.textContent = label;
+      say(code === "email"
+        ? "Check that email for a typo?"
+        : "That didn’t go through. Please try again in a moment.");
+    });
   }
 
   // how: undefined for the automatic trigger, else what was clicked
   function show(how) {
     if (root) return;
-    if (!how && shown) return;
+    if (!how && (shown || reader())) return;
     if (!how && !forced && busyElsewhere()) {
       setTimeout(show, 5000);
       return;
     }
     shown = true;
     via = how ? `-${how}` : forced ? "-link" : "";
+    // the modal test is about the automatic card; a click always gets the
+    // centred one
+    slid = !how && !forced && exp.modal === "b";
+    if (slid) store({ ...store(), slid: Date.now() });
     track(`shown${via}`);
-    // a fresh Turnstile widget for this card (a token is good for one go)
-    token = "";
-    tokenWait = null;
     lastFocus = document.activeElement;
-    opened = Date.now();
+    const opened = Date.now();
     const [title, body] = copy();
 
-    const email = el("input", {
-      class: "pcs-email", id: "pcs-email", type: "email", inputmode: "email",
-      autocomplete: "email", placeholder: "your email", required: "",
-    });
-    const go = el("button", { class: "pcs-go", type: "submit" }, "Count me in");
-    const err = el("p", { class: "pcs-err", id: "pcs-err", role: "alert" });
-    const privacy = el("a", { href: (d.privacy || "privacy/") }, "Privacy");
-    const form = el("form", { novalidate: "" },
-      el("div", { class: "pcs-row" },
-        el("label", { for: "pcs-email", class: "pcs-sr" }, "Email address"),
-        email, go),
-      err,
-      // honeypot: hidden from people, irresistible to form-filling bots
-      el("input", { class: "pcs-hp", name: "website", tabindex: "-1", autocomplete: "off", "aria-hidden": "true" }),
-      el("div", { class: "pcs-ts" }),
-      el("p", { class: "pcs-fine" }, "Free · weekly · unsubscribe anytime · ", privacy));
+    const f = signupForm("pcs-email", "Count me in");
+    f.form.append(el("p", { class: "pcs-fine" }, "Free · weekly · unsubscribe anytime · ",
+      el("a", { href: (d.privacy || "privacy/") }, "Privacy")));
 
-    const card = el("div", { class: "pcs", tabindex: "-1", role: "dialog", "aria-modal": "true", "aria-labelledby": "pcs-title" },
+    const card = el("div", {
+      class: "pcs", tabindex: "-1", role: "dialog",
+      "aria-modal": slid ? "false" : "true", "aria-labelledby": "pcs-title",
+    },
       closeButton(),
       el("h2", { class: "pcs-title", id: "pcs-title" }, title),
       el("p", { class: "pcs-body" }, body),
-      form,
+      f.form,
       el("button", { class: "pcs-no", type: "button", "data-close": "" }, "No thanks"));
 
-    root = el("div", { class: "pcs-root" }, el("div", { class: "pcs-scrim", "data-close": "" }), card);
+    root = slid
+      ? el("div", { class: "pcs-root pcs-slide" }, card)
+      : el("div", { class: "pcs-root" }, el("div", { class: "pcs-scrim", "data-close": "" }), card);
     document.body.append(root);
-    requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add("open")));
-    // phones: focus the sheet, not the field, so the keyboard doesn't jump
+    requestAnimationFrame(() => requestAnimationFrame(() => root && root.classList.add("open")));
+    // the slide-in leaves focus where it is: the page is still theirs.
+    // Phones: focus the sheet, not the field, so the keyboard doesn't jump
     // up over it before anyone has asked for it
-    const narrow = matchMedia("(max-width: 560px)").matches;
-    setTimeout(() => (narrow ? card : email).focus({ preventScroll: true }), 50);
+    if (!slid) {
+      const narrow = matchMedia("(max-width: 560px)").matches;
+      setTimeout(() => (narrow ? card : f.email).focus({ preventScroll: true }), 50);
+    }
 
     root.addEventListener("click", (e) => {
       if (e.target.closest("[data-close]")) dismiss();
     });
     root.addEventListener("keydown", trap);
-    form.addEventListener("submit", (e) => submit(e, form, email, go, err, card));
-    email.addEventListener("focus", turnstile, { once: true });
+    wireForm({ ...f, how: via, started: () => opened, onJoined: () => done(card) });
     swipeToClose(card);
   }
 
   function trap(e) {
     if (e.key === "Escape") return dismiss();
-    if (e.key !== "Tab") return;
+    if (e.key !== "Tab" || slid) return;
     const f = [...root.querySelectorAll("button, input:not(.pcs-hp), a[href]")]
       .filter((n) => n.offsetParent !== null);
     const first = f[0], last = f[f.length - 1];
@@ -460,7 +649,7 @@
     const r = root;
     root = null;
     setTimeout(() => r.remove(), 300);
-    if (lastFocus && lastFocus.focus) lastFocus.focus({ preventScroll: true });
+    if (!slid && lastFocus && lastFocus.focus) lastFocus.focus({ preventScroll: true });
   }
 
   function dismiss() {
@@ -472,91 +661,12 @@
     close();
   }
 
-  // Turnstile loads only once the email field has focus — nothing
-  // third-party touches a page that is merely being read.
-  function turnstile() {
-    if (!sitekey || tokenWait) return;
-    tokenWait = new Promise((resolve) => {
-      const render = () => {
-        const box = root && root.querySelector(".pcs-ts");
-        if (!box) return resolve("");
-        window.turnstile.render(box, {
-          sitekey,
-          appearance: "interaction-only",
-          callback: (t) => { token = t; resolve(t); },
-          "error-callback": () => resolve(""),
-        });
-      };
-      if (window.turnstile) return render();  // reopened: script's here
-      window.__pcsTs = render;
-      const s = document.createElement("script");
-      s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?onload=__pcsTs&render=explicit";
-      s.async = true;
-      s.onerror = () => resolve("");
-      document.head.append(s);
-    });
-  }
-
-  async function submit(e, form, email, go, err, card) {
-    e.preventDefault();
-    const value = email.value.trim();
-    const say = (msg) => {
-      err.textContent = msg;
-      email.setAttribute("aria-invalid", msg ? "true" : "false");
-      if (msg) email.setAttribute("aria-describedby", "pcs-err");
-    };
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value)) {
-      say("Check that email for a typo?");
-      email.focus();
-      return;
-    }
-    say("");
-    go.disabled = true;
-    go.textContent = "Sending…";
-    turnstile();
-    if (!token && tokenWait) {
-      await Promise.race([tokenWait, new Promise((r) => setTimeout(r, 10000))]);
-    }
-    let ok = false, code = "";
-    try {
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: value,
-          kind,
-          page: location.pathname,
-          tags,
-          src: source(),
-          token,
-          website: form.querySelector(".pcs-hp").value,
-          dwellMs: Date.now() - opened,
-        }),
-      });
-      ok = res.ok;
-      if (!ok) code = ((await res.json().catch(() => ({}))).error) || "";
-    } catch {}
-    if (ok) {
-      store({ ...store(), joined: Date.now() });
-      track(`joined${via}`);
-      document.querySelectorAll(".pcs-callout").forEach((n) => n.remove());
-      done(card);
-      return;
-    }
-    track(code === "email" ? "error-email" : "error");
-    go.disabled = false;
-    go.textContent = "Count me in";
-    say(code === "email"
-      ? "Check that email for a typo?"
-      : "That didn’t go through. Please try again in a moment.");
-  }
-
   function done(card) {
     card.replaceChildren(
       closeButton(),
       el("div", { class: "pcs-done-mark", "aria-hidden": "true" }, "✓"),
       el("h2", { class: "pcs-title", id: "pcs-title" }, "You’re in"),
       el("p", { class: "pcs-body" }, "Your first email arrives on Thursday morning."));
-    card.querySelector(".pcs-x").focus();
+    card.querySelector(".pcs-x").focus({ preventScroll: true });
   }
 })();
