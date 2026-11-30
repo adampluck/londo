@@ -4159,6 +4159,7 @@ def event_page(event: dict, past: bool = False) -> str:
     price = fmt_price(event)
     org = event.get("organizer_name") or ""
     page_title, description = event_meta(event, past)
+    retired = past and past_retired(event)
 
     json_ld: dict = {
         "@context": "https://schema.org",
@@ -4393,8 +4394,23 @@ def event_page(event: dict, past: bool = False) -> str:
             NESTED_PREFIX, "event", event.get("title") or "",
             signup_topic_tags([event], limit=3),
         ),
-        markdown=event_markdown(event, past),
+        markdown=None if retired else event_markdown(event, past),
+        head_extra='\n  <meta name="robots" content="noindex, follow">' if retired else "",
     )
+
+
+# A past event's page keeps only a short blurb and pointers on, so once
+# the searches for it have tailed off it comes out of Google's index:
+# hundreds of thin past pages weigh on the whole site (the 27 Nov 2026
+# drop). The page stays up and its links still count.
+PAST_INDEX_DAYS = 14
+
+
+def past_retired(event: dict) -> bool:
+    """Past, and over for long enough to leave Google's index."""
+    ends = event.get("end_at") or event["start_at"]
+    end = datetime.fromisoformat(ends.replace("Z", "+00:00"))
+    return datetime.now(timezone.utc) - end > timedelta(days=PAST_INDEX_DAYS)
 
 
 def listing_intro_paragraphs(
@@ -7008,15 +7024,22 @@ def build(outdir: Path) -> None:
             write_index(outdir / "e" / dated, moved_page(event_url(event)))
 
     # Listings gone since Google found them: a merged duplicate points at
-    # the listing it was merged into, a withdrawn one at its host's page.
-    # Anything else falls through to 404.html.
+    # the listing it was merged into, a withdrawn one at its host's page,
+    # or failing that at the practice it was. Anything else (a row deleted
+    # outright, or off this site's beat) falls through to 404.html.
     by_key = {f"{e['source']}:{e['source_id']}": e for e in [*events, *past_events]}
     for row in fetch_gone_events():
         target = by_key.get(row.get("duplicate_of") or "")
+        practice = next(
+            (s for s, spec, _ in SITE_PRACTICES if practice_match(row, spec, s)),
+            None,
+        ) if site_match(row) else None
         if target:
             dest = event_url(target)
         elif site_match(row) and organizer_page_for(row):
             dest = organizer_page_url(organizer_page_for(row)[0])
+        elif practice:
+            dest = practice_url(practice)
         else:
             continue
         base = slugify_title(row.get("title") or "")
