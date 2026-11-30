@@ -131,7 +131,12 @@
   //            b: the automatic card slides in at the corner (the foot on a
   //               phone), the page still usable; at most once a day
   // (Cards opened by a click are always the centred one.)
-  // ?exp=callout-b,modal-a previews arms without changing the visitor's own.
+  // ?exp=callout-b,modal-a previews arms without changing the visitor's own,
+  // and sends GoatCounter nothing.
+  // Read a test by all joins per arm, whatever the route: the arms are a
+  // random 50/50 split of visitors, while the per-route rates compare
+  // unlike things (arm b's card shows once a day; an inline form can take
+  // joins from the card).
   const EXP_KEY = "pc-exp";
   const ARMS = ["a", "b"];
   const exp = (() => {
@@ -444,6 +449,7 @@
   // signup/joined/event/ca-ma. count.js loads async, so an early event
   // waits a little for it.
   function track(step, tries = 0) {
+    if (params.has("exp")) return; // previewing an arm: not a real visit
     const gc = window.goatcounter;
     if (!gc || !gc.count) {
       if (tries < 8) setTimeout(() => track(step, tries + 1), 1000);

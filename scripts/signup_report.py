@@ -87,6 +87,20 @@ def main() -> None:
         counts["all"][armseg][step] += n
 
     print(f"Sign-up experiments, {a.since} to {a.until}\n")
+    # The headline: every join, by whatever route, per arm of each test.
+    # Visitors are split 50/50 at random, so equal traffic is assumed and
+    # no denominator is needed; the per-route rates below compare unlike
+    # things (arm b's card shows at most once a day, and an inline callout
+    # form can take joins that the card would have had).
+    print("All joins per arm (the measure to judge each test by)")
+    for test, letter in [("callout", "c"), ("modal", "m")]:
+        tot: dict = defaultdict(int)
+        for armseg, c in counts["all"].items():
+            arm = {x[0]: x[1:] for x in armseg.split("-") if x}
+            tot[arm.get(letter, "?")] += sum(n for s, n in c.items() if s.startswith("joined"))
+        print(f"  {test:8} " + "   ".join(f"{k}: {tot[k]}" for k in sorted(tot)))
+    print()
+    print("By route (detail; don't judge the tests by these rates)\n")
     for test, steps, rate in [
         ("callout", ["seen-callout", "shown-callout", "joined-callout"],
          ("joined-callout", "seen-callout")),
