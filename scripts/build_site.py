@@ -1288,6 +1288,65 @@ PRACTICES = {
             ),
         ],
     },
+    # Three of the 24 questions in the Dec 2026 AI-search audit asked for
+    # integration groups and the site had no page for them. London has
+    # roughly one a month on the calendar (the Maudsley group), so the
+    # threshold is low and the page leans on its evergreen copy.
+    "psychedelic-integration": {
+        "label": "psychedelic integration",
+        "chip": "integration",
+        "seo_title": "Psychedelic integration circles & groups in London",
+        "price_q": "How much does a psychedelic integration circle cost in London?",
+        # titles and hosts only: "integration" in a blurb is usually a
+        # breathwork or sound session's closing share, not this
+        "terms": [
+            "integration circle", "integration group", "psychedelic integration",
+            "integration space", "integration meetup", "integration evening",
+        ],
+        "tags": False,
+        "exclude": ["breathwork", "sound bath", "sound integration"],
+        "min_events": 3,
+        "intro": (
+            "A psychedelic integration circle is a small group where people "
+            "talk through a past psychedelic experience — a retreat, a "
+            "ceremony, a clinical trial or a difficult night — and work out "
+            "what to do with it. Someone shares, the rest listen without "
+            "advice or judgement, and a facilitator keeps time and holds the "
+            "room. Nothing is taken: it's conversation only.",
+            "In London these are mostly monthly evening groups run by "
+            "psychedelic societies and peer communities, often with "
+            "facilitators who are therapists or who worked on research "
+            "trials. The steadiest is the Maudsley Psychedelic Society's "
+            "integration group, which meets on the last Friday of most "
+            "months; The Psychedelic Society and Numinity have run circles "
+            "too. Some are open to anyone curious, including people who "
+            "haven't had an experience yet; others are for members.",
+        ),
+        "faq": [
+            (
+                "What happens at an integration circle?",
+                "Usually an opening round of names and how you're arriving, "
+                "then time for anyone who wants to share an experience or "
+                "what's come up since, and a closing round. You don't have "
+                "to speak. Groups agree on confidentiality at the start, and "
+                "most ask you not to give advice unless someone asks for it.",
+            ),
+            (
+                "Is it legal to go to a psychedelic integration group in the UK?",
+                "Yes. Talking about an experience is legal; the substances "
+                "mostly aren't. Integration groups don't supply or arrange "
+                "psychedelics, and a group that offered to would be one to "
+                "avoid.",
+            ),
+            (
+                "Is an integration circle the same as therapy?",
+                "No. Most circles are peer support: a place to be heard and to "
+                "hear others. If an experience has left you anxious, low or "
+                "unsettled for weeks, an integration therapist or your GP is "
+                "a better first step, and many people use both.",
+            ),
+        ],
+    },
 }
 
 MIN_PRACTICE_EVENTS = 5
@@ -1371,6 +1430,19 @@ ORGANIZERS: dict[str, dict] = {
     "psyconnect": {
         "label": "PsyConnect",
         "aliases": ["PsyConnect", "PsyConnect London"],
+        # our own gathering — Luma pages were the only "PsyConnect" AI
+        # search could find, and they read as a meetup with no website
+        "intro": (
+            "Park Conversations is PsyConnect's own gathering: sober "
+            "afternoons and evenings in Primrose Hill, with loosely facilitated small-group "
+            "conversations about psychedelics, consciousness, psychology and "
+            "wellbeing. No experience with psychedelics needed. Bring "
+            "something to sit on, and food or soft drinks to share if you like.",
+            "It's run by the same people as this site, which lists every "
+            "in-person psychedelic, consciousness and connection gathering in "
+            "London, free and with no account needed. New dates go up on Luma "
+            "and appear here as soon as they're announced.",
+        ),
     },
     "unseen": {
         "label": "Unseen",
@@ -1438,17 +1510,47 @@ _ORGANIZER_ALIASES = {
 # page — londo doesn't have one yet. Deliberately impersonal: no name, no
 # contact address, just what the site is and how an event ends up on it.
 ABOUT_CONTENT: dict[str, list[str]] = {
+    # The first two paragraphs answer what AI assistants were found
+    # asking (OpenAEO audit, Dec 2026): is there one site for all of
+    # London's ecstatic dance / breathwork / cacao listings, is it free,
+    # and is PsyConnect the site or the Park Conversations meetup (both).
     "psyconnect": [
-        "PsyConnect collects in-person psychedelic, consciousness, ceremony "
-        "and connection gatherings happening across London, in one place.",
-        "Most listings arrive automatically: the site checks around a "
-        "dozen ticketing platforms and calendars several times a day and "
-        "keeps whatever matches this scene. A short list of organisers "
-        "we trust — The Psychedelic Society, Numinity and a few others — "
-        "is always included, whatever they're hosting.",
+        "PsyConnect is one free list of the in-person psychedelic, "
+        "consciousness, ceremony and connection gatherings happening across "
+        "London: ecstatic dance, breathwork, cacao ceremonies, sound baths, "
+        "tantra, authentic relating, psychedelic talks and integration "
+        "groups. It's free to use and there's no account to make.",
+        "Most listings arrive automatically: several times a day the site "
+        "checks Dandelion, Eventbrite, Luma and Meetup, plus a number of "
+        "hosts' own websites, and keeps whatever matches this scene. Every "
+        "event gets its own page with the date, venue, price and a link to "
+        "book with the host. A short list of organisers we trust — The "
+        "Psychedelic Society, Numinity and a few others — is always "
+        "included, whatever they're hosting.",
+        "PsyConnect also hosts a gathering of its own, Park Conversations: "
+        "a sober gathering of loosely facilitated small-group conversation in "
+        "Primrose Hill about psychedelics, consciousness, psychology and "
+        "wellbeing. Dates go up on Luma and appear here as soon as they're "
+        "announced.",
+        "The weekly email goes out every Thursday morning with the coming "
+        "week's gatherings, ordered by the topics you pick. It's free, and "
+        "every email has a one-click unsubscribe.",
         "Nothing here is sponsored. If an event looks wrong or missing, "
         "the listing came from the organiser's own page — start there.",
     ],
+}
+
+# One sentence for the top of each practice page on sites that have it:
+# what the page is and where its listings come from. AI answers kept
+# saying "no single site lists all of these, search Eventbrite, Meetup
+# and Dandelion one by one" — this is that site, said plainly. Keep the
+# platform list true to the scrapers that actually feed the site.
+SOURCES_NOTE: dict[str, str] = {
+    "psyconnect": (
+        "Free to browse, no account needed: several times a day {name} "
+        "gathers London's {label} listings from Dandelion, Eventbrite, Luma "
+        "and Meetup, plus hosts' own websites, into this one page."
+    ),
 }
 
 # /privacy/ page copy, per site id. Same opt-in pattern as ABOUT_CONTENT —
@@ -2553,6 +2655,7 @@ RELATED_PRACTICES = {
     "contact-improvisation": ["5rhythms", "ecstatic-dance", "somatics"],
     "bohm-dialogue": ["authentic-relating", "family-constellations"],
     "kirtan": ["sound-bath", "cacao-ceremony", "ecstatic-dance"],
+    "psychedelic-integration": ["authentic-relating", "family-constellations", "bohm-dialogue"],
 }
 
 
@@ -4492,6 +4595,9 @@ def listing_intro_paragraphs(
         paras = list(CATEGORY_INTROS.get(key) or ())
     elif kind == "practice":
         paras = list(PRACTICES[key]["intro"])
+        note = SOURCES_NOTE.get(SITE["name"])
+        if note:
+            paras.append(note.format(name=display_name(), label=label))
     elif kind == "organizer":
         paras = list(ORGANIZERS.get(key, {}).get("intro") or ()) or [
             f"In-person gatherings hosted by {label} in London, collected on "
@@ -6101,11 +6207,14 @@ def llms_txt() -> str:
     lines = [
         f"# {display_name()}",
         "",
-        f"> {SITE['tagline']}. Gathered daily from the hosts' own listings; "
+        f"> {SITE['tagline']}. One free list (no account needed) of "
+        "London's in-person gatherings, gathered several times a day from "
+        "Dandelion, Eventbrite, Luma, Meetup and the hosts' own websites; "
         "every event has its own page with the date, venue, price and a "
         "link to book.",
         "",
-        "Every page here has a Markdown version: add `index.md` to its URL "
+        "Event, practice, topic, host, venue, day and about pages have a "
+        "Markdown version: add `index.md` to the URL "
         f"(e.g. {BASE_URL}/p/breathwork/index.md). Search the site with "
         f"`GET {BASE_URL}/.well-known/search?q={{query}}` (results in Markdown).",
         "",
@@ -6138,6 +6247,12 @@ def llms_txt() -> str:
         for slug_, spec in SEASONS.items():
             lines.append(f"- [{spec['seo_title']}]({season_url(slug_)}): {first(spec['intro'][0])}")
     more = []
+    own = ORGANIZERS.get(SITE["name"])
+    if own and own.get("intro") and SITE["name"] in SITE_ORGANIZERS:
+        more.append(
+            f"- [Park Conversations]({organizer_page_url(SITE['name'])}): "
+            f"{own['intro'][0]}"
+        )
     if SITE_ORGANIZERS:
         more.append(f"- [Hosts and organisers]({organizers_index_url()})")
     if SITE_VENUES:
@@ -6209,6 +6324,11 @@ def about_page(paragraphs: list[str]) -> str:
   <p class="static-back">
     <a href="{BASE_URL}/">← all of {esc(display_name())}</a>
   </p>"""
+    md = "\n".join(
+        [f"# About {display_name()}", "", *[l for p in paragraphs for l in (p, "")],
+         f"Page: {canonical}", "", "---",
+         f"From [{display_name()}]({BASE_URL}/) — every upcoming listing: {BASE_URL}/llms-full.txt"]
+    ) + "\n"
     return page(
         f"about — {display_name()}",
         meta_desc,
@@ -6216,6 +6336,7 @@ def about_page(paragraphs: list[str]) -> str:
         DEFAULT_OG_IMAGE,
         body,
         css_prefix="..",
+        markdown=md,
     )
 
 
