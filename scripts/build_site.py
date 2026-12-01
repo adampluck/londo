@@ -562,7 +562,8 @@ PRACTICES = {
         "terms": ["5rhythms", "five rhythms", "5 rhythms"],
         "deep": ["5rhythms"],
         "intro": (
-            "5Rhythms is a moving meditation created by Gabrielle Roth: every "
+            "5Rhythms (also written 5 Rhythms or Five Rhythms) is a moving "
+            "meditation created by Gabrielle Roth: every "
             "class travels through flowing, staccato, chaos, lyrical and "
             "stillness, a wave that takes about two hours. A teacher holds the "
             "room and offers a focus, but there are no steps to copy.",
@@ -738,11 +739,33 @@ PRACTICES = {
                 "or dance in, and bring water.",
             ),
             (
-                "Where are cacao ceremonies held in London?",
-                "In yoga studios, community halls, churches and wellbeing centres "
-                "across the city, with the most in east and north London. Many are "
-                "the opening of an ecstatic dance or a sound bath; the listings "
-                "above say what each evening is built around.",
+                "Where can I find a cacao ceremony near me in London?",
+                "There's one somewhere in London most days of the week, in yoga "
+                "studios, community halls, churches and wellbeing centres. North "
+                "London has the most, around Tufnell Park and Kentish Town, where "
+                "Ecstatic Dance London and Numinity run regular nights; east London "
+                "has Om Being's frequent circles; in west London, Moon Haven at "
+                "the Millers Way Project and The Study Society at Colet House host "
+                "them often. The area links above narrow this page to your side "
+                "of the city.",
+            ),
+            (
+                "Is a cacao circle different from a cacao ceremony?",
+                "Mostly in tone rather than substance. Both start with a shared "
+                "cup of ceremonial cacao. A ceremony tends to be more ritual — an "
+                "altar, an opening invocation, a journey with sound or "
+                "breathwork — while a circle leans towards sitting together and "
+                "sharing, closer to a talking circle. Hosts use the two words "
+                "loosely, so the listing's description is the better guide.",
+            ),
+            (
+                "What's a cacao and ecstatic dance night?",
+                "The most common format in London: the evening opens with a "
+                "short cacao ceremony in a circle, then the lights go down and it "
+                "becomes a sober ecstatic dance for two or three hours, ending "
+                "lying down. Friday and Saturday nights in north London are the "
+                "busiest. You can usually skip the cacao and just dance — tell "
+                "the host at the door.",
             ),
         ],
     },
@@ -871,6 +894,22 @@ PRACTICES = {
                 "guided in pairs with explicit consent, and 'I'd rather not' is a "
                 "complete answer.",
             ),
+            (
+                "What is somatic movement or somatic yoga?",
+                "Slow, floor-based movement where the point is what you feel, "
+                "not how it looks: small movements repeated with attention, "
+                "pausing to notice the effect. Somatic yoga borrows yoga shapes "
+                "but drops the effort and the end pose. Classes are gentle and "
+                "suit stiff bodies and complete beginners.",
+            ),
+            (
+                "Is this the place to find somatic therapy or a training?",
+                "This page lists group workshops and classes you can drop into. "
+                "One-to-one somatic therapy is booked directly with a "
+                "practitioner, and practitioner trainings are multi-month "
+                "courses run by schools. Facilitators of the workshops here often "
+                "do both, so a workshop is a low-cost way to meet one first.",
+            ),
         ],
     },
     "qigong": {
@@ -906,6 +945,16 @@ PRACTICES = {
                 "Loose, warm clothing and flat shoes, or bare feet indoors. Outdoor "
                 "classes carry on in most weather, so dress for standing still in "
                 "it.",
+            ),
+            (
+                "Where are qigong classes in west London?",
+                "The steadiest one listed here is The Study Society's weekly "
+                "class at Colet House on Talgarth Road, between Barons Court and "
+                "Hammersmith — Thursday evenings at 6pm, about £12.50 a class, "
+                "drop-in. It's a short District line hop from Chiswick and "
+                "Turnham Green. Parks across the city have outdoor morning "
+                "groups too, which tend to be advertised locally rather than "
+                "online.",
             ),
         ],
     },
@@ -1027,6 +1076,15 @@ PRACTICES = {
                 "strong feelings, so look for experienced facilitators, and "
                 "tell them beforehand if you are in crisis or recently "
                 "bereaved.",
+            ),
+            (
+                "Can I do a family constellations session one-to-one, or train in it?",
+                "Both exist. One-to-one constellations use figures, cushions or "
+                "floor markers instead of people, and are booked with a "
+                "facilitator directly. Facilitator trainings run over a year or "
+                "more, usually in weekend modules, and most ask that you've "
+                "taken part in several group workshops first — the kind listed "
+                "on this page.",
             ),
         ],
     },
@@ -1252,6 +1310,24 @@ PRACTICES = {
                 "move to drumming or bass-heavy music, breathing deeply, and let "
                 "the movement take over. Helpers keep the space safe so nobody "
                 "collides. Sessions often open with breathwork and end lying down.",
+            ),
+            (
+                "Can I book shamanic healing one-to-one?",
+                "Yes, but not through this page: individual shamanic healing — "
+                "soul retrieval, extraction, a guided journey for you alone — is "
+                "booked directly with a practitioner and costs more than a group "
+                "ticket. The group journeys and trance dances listed here are a "
+                "cheaper way to find out whether the approach, and a particular "
+                "practitioner, suit you.",
+            ),
+            (
+                "Who runs shamanic sessions in London?",
+                "Regulars include The Secure Feminine's monthly shamanic "
+                "breathwork journeys in south London (some open to all, some for "
+                "women), Ecstatic Dance London's blindfolded trance dance and "
+                "Shamanic Bass Temple nights in north London, and Wavekind's "
+                "shamanic breathwork ceremonies in central London. The listings "
+                "above show who's on next.",
             ),
         ],
     },
