@@ -67,6 +67,15 @@ RELATED = {
     "connection": ("healing", "spirituality"),
     "healing": ("connection", "spirituality"),
 }
+# Hosts whose gatherings belong in an edition even when an event isn't
+# tagged with its topic: a walk or a mushroom workshop by a psychedelic
+# society is tagged nature/connection, and in a week like 3 Dec 2026, when
+# nothing was tagged psychedelics, that edition went out with no picks.
+# They only fill picks the edition's own topic leaves empty.
+EDITION_HOSTS = {
+    "psychedelics": ("The Psychedelic Society", "London Psychedelic Community",
+                     "The Maudsley Psychedelic Society"),
+}
 TEMPLATE = bs.ROOT / "kit" / "email-template.html"
 TEMPLATE_NAME = "PsyConnect"
 PICKS_MAX = 4  # the site's curated.maxTotal
@@ -247,6 +256,18 @@ def edition_sections(edition: str | None, events: list[dict], send_at: datetime)
     pool = [e for e in events if e not in featured]
     mine = [e for e in pool if edition in topic_slugs(e)] if edition else pool
     picks = top_picks(mine, send_at, varied=edition is None)
+    home = {h.lower() for h in EDITION_HOSTS.get(edition, ())}
+    if home and len(picks) < PICKS_MAX:
+        counts: dict[str, int] = {}
+        for e in picks:
+            for h in hosts(e):
+                counts[h] = counts.get(h, 0) + 1
+        taken = {series_key(e) for e in picks}
+        extra = [e for e in one_per_series(sorted(pool, key=score, reverse=True))
+                 if (e.get("organizer_name") or "").lower() in home
+                 and series_key(e) not in taken]
+        picks = sorted(picks + take(extra, PICKS_MAX - len(picks), ORG_MAX, counts),
+                       key=lambda e: e["start_at"])
 
     shown = {series_key(e) for e in featured + picks}
     near = set(RELATED[edition]) if edition else set()
