@@ -301,7 +301,7 @@
       const built = Date.now();
       let began = 0;
       f.email.addEventListener("focus", () => { began = began || Date.now(); });
-      fine.append("Free · weekly · unsubscribe anytime · ",
+      fine.append("Free · every Thursday · unsubscribe anytime · ",
         el("a", { href: d.privacy || "privacy/" }, "Privacy"));
       box.classList.add("pcs-callout-inline");
       box.append(h, p, f.form, fine);
@@ -594,7 +594,7 @@
     const [title, body] = copy();
 
     const f = signupForm("pcs-email", "Count me in");
-    f.form.append(el("p", { class: "pcs-fine" }, "Free · weekly · unsubscribe anytime · ",
+    f.form.append(el("p", { class: "pcs-fine" }, "Free · every Thursday · unsubscribe anytime · ",
       el("a", { href: (d.privacy || "privacy/") }, "Privacy")));
 
     const card = el("div", {
