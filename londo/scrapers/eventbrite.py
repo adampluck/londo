@@ -144,6 +144,7 @@ EVENTBRITE_ORGANIZERS = {
     "18772485944": "Alvoré",
     "64817739183": "Justyna",
     "108987935261": "SoulMassageStudio",
+    "25181081273": "Dirk Plas",
 }
 
 # Greater London bounding box — events outside this are skipped.
