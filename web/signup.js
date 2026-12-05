@@ -321,7 +321,7 @@
       go.className = "pcs-callout-go";
       go.dataset.signupOpen = "callout";
       go.textContent = "Get the weekly email";
-      fine.textContent = "Free · unsubscribe in one click";
+      fine.textContent = "Free · every Thursday · unsubscribe anytime";
       box.append(h, p, go, fine);
     }
     at[where](box);
