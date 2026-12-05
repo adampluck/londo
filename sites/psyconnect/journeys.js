@@ -11,6 +11,39 @@
 
 (() => {
   "use strict";
+  // ---------- dead thumbnails ----------
+  // Thumbs go through wsrv.nl, which some organiser CDNs refuse (Dandelion's
+  // r2 host 403s it) though they serve browsers fine. Like setThumb() in
+  // web/app.js: retry once with the original (it rides in wsrv's ?url=),
+  // then give up to the blank placeholder. One capture listener covers the
+  // server-rendered thumbs, the ones drawn here and the picker's.
+  function originalOf(src) {
+    try {
+      const u = new URL(src);
+      return u.hostname === "wsrv.nl" ? u.searchParams.get("url") : null;
+    } catch (_) {
+      return null;
+    }
+  }
+  function thumbFailed(img) {
+    const orig = !img.dataset.fellBack && originalOf(img.src);
+    if (orig) {
+      img.dataset.fellBack = "1"; // a flag, not a src compare: the DOM resolves src
+      img.src = orig;
+      return;
+    }
+    const blank = document.createElement("span");
+    blank.className = "jr-thumb jr-thumb-none";
+    blank.setAttribute("aria-hidden", "true");
+    img.replaceWith(blank);
+  }
+  const isJourneyThumb = (el) => el instanceof HTMLImageElement && (el.classList.contains("jr-thumb") || el.closest(".jr-cand"));
+  document.addEventListener("error", (ev) => isJourneyThumb(ev.target) && thumbFailed(ev.target), true);
+  // ones that failed before this script ran
+  document.querySelectorAll("img.jr-thumb").forEach((img) => {
+    if (img.complete && img.naturalWidth === 0 && img.getAttribute("src")) thumbFailed(img);
+  });
+
   // ---------- your journeys: the links you've made, kept on this device ----------
 
   const MINE_KEY = "jr-mine";
