@@ -359,6 +359,30 @@ def email_img(url: str, width: int) -> str:
     )
 
 
+_served: dict[str, bool] = {}
+
+
+def served_img(url: str, width: int) -> str | None:
+    """email_img(), if wsrv can actually serve it, else None so the card
+    goes imageless. Some hosts refuse wsrv (Dandelion's r2 403'd it in
+    Dec 2026 and three of four picks went out as broken images); an email
+    can't fall back in JS the way the site does. The scrape now mirrors
+    those hosts' art, so this is the net for the next one."""
+    src = email_img(url, width)
+    if src not in _served:
+        # a browser UA: wsrv refuses Python's default one
+        req = urllib.request.Request(src, headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as res:
+                ok = res.status == 200 and res.headers.get_content_type().startswith("image/")
+        except (urllib.error.URLError, TimeoutError):
+            ok = False
+        if not ok:
+            print(f"  image dropped, wsrv can't fetch it: {url}", file=sys.stderr)
+        _served[src] = ok
+    return src if _served[src] else None
+
+
 ICON_PX = 44
 
 
@@ -460,9 +484,10 @@ COL = 272  # two cards and a 16px gap fill the template's 560px column
 
 def event_card(e: dict, href: str) -> str:
     """One site-style card: 2:1 art over the text."""
-    if e.get("image_url"):
+    src = e.get("image_url") and served_img(e["image_url"], COL)
+    if src:
         art = (
-            f'<a href="{bs.esc(href)}"><img src="{bs.esc(email_img(e["image_url"], COL))}" '
+            f'<a href="{bs.esc(href)}"><img src="{bs.esc(src)}" '
             f'width="{COL}" height="{COL // 2}" alt="" style="display:block;border:0;width:100%;'
             f'height:auto;border-radius:14px 14px 0 0;"></a>'
         )
@@ -586,8 +611,8 @@ def browse_section(tiles: list[dict], campaign: str, icons: bool) -> str:
 
 def featured_block(e: dict, href: str) -> str:
     img = ""
-    if e.get("image_url"):
-        src = email_img(e["image_url"], 520)
+    src = e.get("image_url") and served_img(e["image_url"], 520)
+    if src:
         img = (
             f'<a href="{bs.esc(href)}"><img src="{bs.esc(src)}" width="520" height="260" alt="" '
             f'style="display:block;border:0;width:100%;max-width:520px;height:auto;border-radius:12px;margin:0 0 12px;"></a>'

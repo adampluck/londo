@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import re
@@ -73,6 +74,7 @@ class SupabaseStore:
         for event in events:
             unique.setdefault((event.source, event.source_id), _event_to_row(event))
         rows = list(unique.values())
+        self._mirror_images(rows)
         if len(rows) < len(events):
             logger.info(
                 "Collapsed %d same-row events in batch", len(events) - len(rows)
@@ -237,6 +239,69 @@ class SupabaseStore:
             logger.error("Image upload failed (%d): %s", response.status_code, response.text)
             response.raise_for_status()
         return f"{self.url}/storage/v1/object/public/{self.IMAGE_BUCKET}/{name}"
+
+    # Image hosts that refuse wsrv.nl, the resizing proxy the site and the
+    # weekly email put every event image through. Dandelion's r2 host 403s
+    # it (Dec 2026) though it serves browsers fine; the site falls back to
+    # the original in JS, but an email can't, so its cards went blank.
+    # Their art is copied into our bucket, which wsrv fetches happily.
+    MIRROR_HOSTS = ("r2.dandelion.events",)
+    MIRROR_PREFIX = "mirror"
+    _mirrored: set[str] | None = None
+
+    def _mirror_images(self, rows: list[dict]) -> None:
+        """Point rows' image_url at our copy when the host refuses wsrv.
+        Copies are named by a hash of the source URL (Dandelion's carry
+        UUIDs, so a new upload is a new URL) and made once. Any failure
+        keeps the original URL: the site's JS fallback still shows it."""
+        for row in rows:
+            url = row.get("image_url") or ""
+            host = re.match(r"https?://([^/]+)/", url)
+            if not host or host.group(1).lower() not in self.MIRROR_HOSTS:
+                continue
+            try:
+                row["image_url"] = self._mirror(url)
+            except Exception as exc:  # noqa: BLE001 - never fail the upsert over art
+                logger.warning("Couldn't mirror %s: %s", url, exc)
+
+    def _mirror(self, url: str) -> str:
+        ext = re.search(r"\.(jpe?g|png|webp|gif)$", url.split("?")[0], re.I)
+        name = hashlib.sha256(url.encode()).hexdigest()[:40] + (
+            "." + ext.group(1).lower() if ext else ".jpg"
+        )
+        public = f"{self.url}/storage/v1/object/public/{self.IMAGE_BUCKET}/{self.MIRROR_PREFIX}/{name}"
+        if name in self._existing_mirrors():
+            return public
+        # plain requests, not self.session: no Supabase key to a third party
+        res = requests.get(url, timeout=60, headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"})
+        res.raise_for_status()
+        ctype = res.headers.get("Content-Type", "").split(";")[0].strip()
+        if not ctype.startswith("image/"):
+            raise ValueError(f"not an image ({ctype or 'no type'})")
+        self.upload_image(res.content, f"{self.MIRROR_PREFIX}/{name}", ctype)
+        self._mirrored.add(name)
+        return public
+
+    def _existing_mirrors(self) -> set[str]:
+        """Names already in the mirror folder, listed once per run."""
+        if self._mirrored is None:
+            self._ensure_bucket()
+            names: set[str] = set()
+            offset = 0
+            while True:
+                response = self.session.post(
+                    f"{self.url}/storage/v1/object/list/{self.IMAGE_BUCKET}",
+                    json={"prefix": self.MIRROR_PREFIX, "limit": 1000, "offset": offset},
+                    timeout=30,
+                )
+                response.raise_for_status()
+                batch = response.json()
+                names.update(o["name"] for o in batch if o.get("id"))
+                if len(batch) < 1000:
+                    break
+                offset += 1000
+            self._mirrored = names
+        return self._mirrored
 
     _bucket_ready = False
 
