@@ -4548,6 +4548,12 @@ def event_page(event: dict, past: bool = False) -> str:
             f"onerror=\"this.onerror=null;this.src='{fallback}'\">"
             f"</figure>"
         )
+    # on a phone the picture leads, above the title; the aside's copy
+    # (same URL, so one download) shows on a wide screen instead
+    img_lead = (
+        img.replace('class="static-figure"', 'class="static-figure static-figure-lead"', 1)
+        .replace('loading="lazy" ', "", 1)
+    )
     paragraphs = description_blocks(event)
     if paragraphs:
         desc_html = prose_html(paragraphs)
@@ -4606,13 +4612,15 @@ def event_page(event: dict, past: bool = False) -> str:
             "</div>"
         )
     # title, line and ticket button first; the picture with the details
-    # under it alongside (below, on a phone); then the blurb; then, full
+    # under it alongside (on a phone the picture moves above the title and
+    # the details follow the button); then the blurb; then, full
     # width, what else to go to
     body = f"""
   {static_controls(home_date_strip_html(event), None, "event")}
   <article class="static-event">
     <div class="static-event-head">
       {event_crumbs(event)}
+      {img_lead}
       <h1 class="static-title">{esc(event["title"])}</h1>
       {hook}
       {top_cta}{cta}

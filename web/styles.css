@@ -1845,6 +1845,18 @@ body.static-page {
   margin: 0 0 1rem;
 }
 
+/* the picture leads on a phone, above the title; on a wide screen it
+   sits in the aside instead */
+.static-figure-lead {
+  margin: 0.6rem 0 0;
+}
+@media (min-width: 900px) {
+  .static-figure-lead { display: none; }
+}
+@media (max-width: 899.98px) {
+  .static-event-aside .static-figure { display: none; }
+}
+
 .static-event-body {
   margin-top: 0.4rem;
 }
@@ -2946,7 +2958,8 @@ body.theme-night .blob { opacity: 0.35; }
 
 /* a tall flyer shouldn't push the details off the screen: cap the
    picture and fit it whole (flyers carry text a crop would cut) */
-.static-event-aside .static-figure img {
+.static-event-aside .static-figure img,
+.static-figure-lead img {
   display: block;
   width: 100%;
   max-height: min(30rem, 58vh);

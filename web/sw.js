@@ -7,7 +7,7 @@
 importScripts("config.js");
 
 const SITE = (self.LONDO_CONFIG && self.LONDO_CONFIG.SITE) || {};
-const CACHE = (SITE.id || "londo") + "-v66";
+const CACHE = (SITE.id || "londo") + "-v67";
 const SHELL = [
   "./",
   "index.html",
@@ -89,7 +89,14 @@ self.addEventListener("fetch", (e) => {
   // stale copy loses where the visitor came from: fresh when online, the
   // cached copy offline
   // journeys.js/.css likewise: a stale copy may not read today's links
-  if (/\/(signup\.js|journeys\.(js|css))$/.test(new URL(request.url).pathname)) {
+  // and the build's JSON (event-pages.json above all): a stale page map
+  // sends cards for events added since the last visit straight out to
+  // the ticket site instead of to their page here
+  const path = new URL(request.url).pathname;
+  if (
+    /\/(signup\.js|journeys\.(js|css))$/.test(path) ||
+    (path.endsWith(".json") && new URL(request.url).origin === self.location.origin)
+  ) {
     e.respondWith(
       fetch(request)
         .then((res) => {
