@@ -3078,6 +3078,31 @@ def nofollow_spa_views(html_text: str) -> str:
     return re.sub(rf"<a\b[^>]*{spa}[^>]*>", add, html_text)
 
 
+# Thin pages stay up (their links still work and count) but carry
+# noindex,follow and stay out of the sitemap. After the November 2026 core
+# update hit the site, fewer, fuller pages: a host or room with only a date
+# or two ahead, or a practice's corner of London with a handful in the
+# month, is a near-copy of the bigger page next to it.
+# Counted over what's ahead plus the last THIN_LOOKBACK_DAYS, so a page
+# doesn't drop in and out of the index with one quiet month.
+THIN_LOOKBACK_DAYS = 90
+THIN_INDEX_MIN = 4  # host and venue pages: listings ahead + recent
+AREA_INDEX_MIN = 8  # practice area pages: listings ahead + recent
+
+
+def recent_count(events: list[dict], past: list[dict]) -> int:
+    since = datetime.now(timezone.utc) - timedelta(days=THIN_LOOKBACK_DAYS)
+    return len(events) + sum(1 for e in past if _parse_ts(e["start_at"]) >= since)
+THIN_PAGES: dict[str, int] = {}  # per build, for the summary line
+
+
+def noindexed(html_text: str) -> str:
+    """The page with noindex,follow in its head."""
+    return html_text.replace(
+        "</head>", '  <meta name="robots" content="noindex, follow">\n</head>', 1
+    )
+
+
 def write_index(path: Path, html_text: str) -> None:
     global _PENDING_MD
     path.mkdir(parents=True, exist_ok=True)
@@ -4180,58 +4205,6 @@ _BACK_SCRIPT = (
 )
 
 
-# A long blurb folds: on a wide screen where the picture-and-details
-# column ends, so the two columns finish together; on a phone after a
-# paragraph or two. Measured on the page — art and text vary — and only
-# when there's a good few lines to hide.
-_READ_MORE_SCRIPT = """<script>
-(() => {
-  const body = document.querySelector(".static-event-body");
-  const prose = body && body.querySelector(".static-prose");
-  const btn = body && body.querySelector(".read-more");
-  const aside = document.querySelector(".static-event-aside");
-  const article = document.querySelector(".static-event");
-  if (!prose || !btn) return;
-  const wide = matchMedia("(min-width: 900px)");
-  let open = false;
-  function cap() {
-    const top = prose.getBoundingClientRect().top;
-    if (wide.matches && aside) {
-      // the aside is sticky, so measure its height from the article top,
-      // not where it happens to sit on screen
-      const end = article.getBoundingClientRect().top + aside.offsetHeight;
-      return Math.max(end - top, 160);
-    }
-    const ps = prose.querySelectorAll("p");
-    const p = ps[1] || ps[0];
-    const after = p ? p.getBoundingClientRect().bottom - top : 260;
-    return Math.min(Math.max(after, 160), 260);
-  }
-  function fit() {
-    if (open) return;
-    prose.style.maxHeight = "";
-    body.classList.remove("folded");
-    const limit = cap();
-    const fold = prose.scrollHeight - limit > 110;
-    if (fold) {
-      prose.style.maxHeight = limit + "px";
-      body.classList.add("folded");
-    }
-    btn.hidden = !fold;
-  }
-  btn.addEventListener("click", () => {
-    open = true;
-    prose.style.maxHeight = "";
-    body.classList.remove("folded");
-    btn.hidden = true;
-  });
-  fit();
-  addEventListener("resize", fit);
-  addEventListener("load", fit);
-  if (aside) aside.querySelectorAll("img").forEach((i) => i.addEventListener("load", fit));
-})();
-</script>"""
-
 
 def event_crumbs(event: dict) -> str:
     """Above the title: a way back, then the practice (or host) page the
@@ -4477,6 +4450,179 @@ def journey_action_html(event: dict) -> str:
     )
 
 
+# What an event page says in its own words, from the site's own data, ahead
+# of the host's blurb. The blurb is the host's text and lives on their page
+# too, so a page that was mostly that blurb added nothing of its own; the
+# November 2026 core update sank aggregators built that way. Each line
+# below is a fact only this site can put together: how the practice works,
+# how the price sits against the rest of London, what else the host and
+# the room have on.
+TRAIT_PHRASES = {
+    "beginner-friendly": "open to beginners",
+    "sober": "alcohol-free",
+    "small-group": "a small group",
+    "outdoors": "outdoors",
+    "touch-based": "involves touch",
+    "talky": "talking and sharing",
+    "ceremony": "ceremonial",
+    "music": "live music or sound",
+    "workshop": "workshop-style",
+}
+SOURCE_LABELS = {
+    "eventbrite": "Eventbrite", "dandelion": "Dandelion", "luma": "Luma",
+    "meetup": "Meetup", "tickettailor": "Ticket Tailor", "momence": "Momence",
+}
+EXCERPT_CHARS = 600  # how much of the host's blurb an event page quotes
+
+
+def _join_words(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _first_sentence(text: str) -> str:
+    m = re.match(r"(.+?[.!?])(\s|$)", text.strip())
+    return m.group(1) if m else text.strip()
+
+
+def _hours_text(event: dict) -> str:
+    """'about 2½ hours' for a session with an end time, else ''."""
+    if event.get("is_all_day") or not event.get("end_at"):
+        return ""
+    mins = (_parse_ts(event["end_at"]) - _parse_ts(event["start_at"])).total_seconds() / 60
+    if not 30 <= mins <= 14 * 60:
+        return ""
+    if mins < 90:
+        return f"about {round(mins / 15) * 15:.0f} minutes"
+    halves = round(mins / 30) / 2
+    whole, half = int(halves), halves % 1
+    n = f"{whole}½" if half else f"{whole}"
+    return f"about {n} hours"
+
+
+def _day_part(event: dict) -> str:
+    start = _start_london(event)
+    part = ("morning" if start.hour < 12 else "afternoon" if start.hour < EVENING
+            else "evening")
+    return f"a {start.strftime('%A')} {part}"
+
+
+def _price_line(event: dict, slug_: str, label: str) -> str:
+    """How this listing's price sits against the same practice across
+    London in the next month, when there are enough to say."""
+    month = [
+        e for e in within_window(SITE_EVENTS, 30)
+        if slug_ in EVENT_PRACTICES.get((e["source"], e["source_id"]), [])
+    ]
+    if event.get("is_free"):
+        free = sum(1 for e in month if e.get("is_free"))
+        if free >= 2:
+            return f"It's free: one of {free} free {label} sessions in London over the next month."
+        return "It's free to go."
+    prices = sorted(
+        float(e["price_min"]) for e in month
+        if not e.get("is_free") and e.get("price_min") not in (None, 0)
+    )
+    mine = event.get("price_min")
+    if len(prices) < 5 or mine in (None, 0):
+        return ""
+    mid = statistics.median(prices)
+    mine = float(mine)
+    where = ("below the usual" if mine < mid * 0.8
+             else "above the usual" if mine > mid * 1.25 else "around the usual")
+    return (
+        f"From {_pounds(mine)}, it's {where} price: {label} sessions in London over "
+        f"the next month run {_pounds(prices[0])}–{_pounds(prices[-1])}, most around "
+        f"£{round(mid)}."
+    )
+
+
+def event_context_html(event: dict) -> str:
+    """'Good to know': the site's own lines about a listing (see above).
+    Empty when there's too little to say."""
+    lines: list[str] = []
+    slugs = EVENT_PRACTICES.get((event["source"], event["source_id"]), [])
+    spec = PRACTICES.get(slugs[0]) if slugs else None
+    if spec:
+        label = spec["label"]
+        intro = (spec.get("intro") or [""])[0]
+        guide = f' <a href="{practice_url(slugs[0])}">Our guide to {esc(label)} in London →</a>'
+        if intro:
+            lines.append(f"{esc(_first_sentence(intro))}{guide}")
+    hours = _hours_text(event)
+    when = _day_part(event)
+    lines.append(
+        esc(f"It runs {hours}, on {when}." if hours else f"It's on {when}.")
+    )
+    traits = [TRAIT_PHRASES[t] for t in (event.get("traits") or []) if t in TRAIT_PHRASES]
+    if traits:
+        lines.append(esc(f"From the listing: {_join_words(traits[:4])}."))
+    if spec:
+        price = _price_line(event, slugs[0], spec["label"])
+        if price:
+            lines.append(esc(price))
+    key = organizer_key(event)
+    host = event.get("organizer_name") or ""
+    if key and host:
+        more = [
+            e for e in SITE_EVENTS
+            if e is not event and organizer_key(e) == key
+            and _start_london(e) > _start_london(event)
+        ]
+        if more:
+            nxt = min(more, key=_start_london)
+            host_page = organizer_page_for(event)
+            name = (
+                f'<a href="{organizer_page_url(host_page[0])}">{esc(host)}</a>'
+                if host_page else esc(host)
+            )
+            n = len(more)
+            lines.append(
+                f"{name} has {n} more date{'s' if n != 1 else ''} listed after this one; "
+                f'the next is <a href="{event_url(nxt)}">{esc(_md_day(nxt))}</a>.'
+            )
+    room = venue_page_for(event)
+    if room:
+        others = [
+            e for e in within_window(SITE_EVENTS, 30)
+            if e is not event and venue_page_for(e) == room
+        ]
+        if others:
+            n = len(others)
+            lines.append(
+                f"{n} other gathering{'s' if n != 1 else ''} at "
+                f'<a href="{venue_page_url(room)}">{esc(event.get("venue_name") or "this venue")}</a> '
+                "in the next month."
+            )
+    if len(lines) < 2:
+        return ""
+    items = "".join(f"<li>{ln}</li>" for ln in lines)
+    return (
+        '<section class="static-context" aria-labelledby="ctx-title">'
+        '<h2 id="ctx-title">Good to know</h2>'
+        f'<ul class="static-context-list">{items}</ul></section>'
+    )
+
+
+def description_excerpt(blocks: list[str]) -> tuple[list[str], bool]:
+    """The opening of the host's blurb, about EXCERPT_CHARS long, cut at a
+    block edge (or a sentence, inside one long block). True when cut."""
+    kept, size = [], 0
+    for b in blocks:
+        if kept and size + len(b) > EXCERPT_CHARS:
+            break
+        kept.append(b)
+        size += len(b)
+    cut = len(kept) < len(blocks)
+    if size > EXCERPT_CHARS * 1.5:
+        last = kept[-1]
+        room = max(EXCERPT_CHARS - (size - len(last)), 200)
+        part = last[:room]
+        stop = max(part.rfind(". "), part.rfind("! "), part.rfind("? "), part.rfind("\n"))
+        kept[-1] = (part[: stop + 1] if stop > room // 3 else _trim(part, room)).rstrip()
+        cut = True
+    return kept, cut
+
+
 def event_page(event: dict, past: bool = False) -> str:
     """An event's own page. `past`: it has happened — the page stays up
     for the searches still landing on it, minus the ticket offer, and
@@ -4635,8 +4781,22 @@ def event_page(event: dict, past: bool = False) -> str:
         .replace('loading="lazy" ', "", 1)
     )
     paragraphs = description_blocks(event)
+    context = "" if past else event_context_html(event)
     if paragraphs:
-        desc_html = prose_html(paragraphs)
+        # the host's own words, in part: the rest is on their page, which
+        # the ticket button already opens
+        shown, cut = description_excerpt(paragraphs)
+        desc_html = (
+            '<h2 class="static-from-host">From the host’s listing</h2>'
+            + prose_html(shown)
+        )
+        if cut and event.get("source_url"):
+            where = SOURCE_LABELS.get(event.get("source"), "the host’s page")
+            desc_html += (
+                f'<p class="static-full-listing"><a href="{esc(with_utm(event["source_url"]))}" '
+                f'target="_blank" rel="noopener" data-goatcounter-click="out/full-listing">'
+                f"Read the full listing on {esc(where)} ↗</a></p>"
+            )
     else:
         desc_html = (
             '<div class="static-prose">'
@@ -4711,10 +4871,9 @@ def event_page(event: dict, past: bool = False) -> str:
       {topic_chips(event)}
     </aside>
     <div class="static-event-body">
+      {context}
       {desc_html}
-      <button class="read-more" type="button" hidden>Read more</button>
     </div>
-    {_READ_MORE_SCRIPT}
   </article>
   {related}
   {explore_html()}
@@ -6972,6 +7131,48 @@ def practice_glance(
             ),
         ))
 
+    # the past rows carry no end time or traits, so these read the
+    # listings that do; each says only what enough of them agree on
+    mins = [
+        (_parse_ts(e["end_at"]) - _parse_ts(e["start_at"])).total_seconds() / 60
+        for e in pool
+        if e.get("end_at") and not e.get("is_all_day")
+    ]
+    mins = [m for m in mins if 30 <= m <= 14 * 60]
+    if len(mins) >= GLANCE_MIN:
+        typical = _hours_text({
+            "start_at": "2000-01-01T00:00:00+00:00",
+            "end_at": (datetime(2000, 1, 1, tzinfo=timezone.utc)
+                       + timedelta(minutes=statistics.median(mins))).isoformat(),
+        })
+        if typical:
+            rows.append(("Session length", esc(f"Usually {typical}")))
+    rated = [e for e in pool if "traits" in e]
+    if len(rated) >= GLANCE_MIN:
+        bits = []
+        for trait, phrase in (("beginner-friendly", "open to beginners"),
+                              ("sober", "alcohol-free"),
+                              ("small-group", "small groups")):
+            n = sum(1 for e in rated if trait in (e.get("traits") or []))
+            if n >= max(2, len(rated) / 5):
+                bits.append(f"{n} of {len(rated)} {phrase}")
+        if bits:
+            rows.append(("From the listings", esc(" · ".join(bits))))
+    month = within_window([e for e in pool if _parse_ts(e["start_at"]) >= datetime.now(timezone.utc)], 30)
+    month_hosts = {organizer_key(e)[0] for e in month if organizer_key(e)}
+    summary = ""
+    if len(month) >= 2:
+        per_week = len(month) / 30 * 7
+        pace = (f"about {round(per_week)} a week" if per_week >= 1.5
+                else "about one a week" if per_week >= 0.75
+                else f"{len(month)} in the month")
+        summary = (
+            f'<p class="static-glance-lead">In the next 30 days {esc(display_name())} lists '
+            f"{len(month)} {esc(label)} sessions in {esc(where)} — {pace}"
+            + (f", from {len(month_hosts)} different hosts" if len(month_hosts) > 1 else "")
+            + ".</p>"
+        )
+
     if not rows:
         return "", price_faq
     facts = "".join(
@@ -6981,6 +7182,7 @@ def practice_glance(
     return (
         '<section class="static-glance">'
         f"<h2>At a glance: {esc(area_title(spec, area) if area else spec['seo_title'])}</h2>"
+        f"{summary}"
         f'<dl class="static-facts">{facts}</dl>'
         f'<p class="static-glance-note">From {len(pool)} listings: '
         "what's coming up and the last three months.</p></section>"
@@ -7200,15 +7402,17 @@ def write_listing(
     """
     if kind in ("organizer", "venue"):
         # one host's (or room's) diary is short: everything ahead on one
-        # page, and a quiet one still has its page
-        write_index(
-            outdir.joinpath(*parts),
-            listing_page(
-                key, label, seo_title, canonical, events, kind=kind, **page_kw
-            ),
+        # page, and a quiet one still has its page — but out of Google's
+        # index (see THIN_INDEX_MIN), where it only thins the site out
+        html_ = listing_page(
+            key, label, seo_title, canonical, events, kind=kind, **page_kw
         )
-        urls.append(canonical)
-        stamp(canonical, events, stamp_past)
+        thin = recent_count(events, stamp_past or []) < THIN_INDEX_MIN
+        THIN_PAGES[kind] = THIN_PAGES.get(kind, 0) + thin
+        write_index(outdir.joinpath(*parts), noindexed(html_) if thin else html_)
+        if not thin:
+            urls.append(canonical)
+            stamp(canonical, events, stamp_past)
         return
 
     week, month = (within_window(events, n) for n in LISTING_WINDOWS)
@@ -7470,14 +7674,16 @@ def build(outdir: Path) -> None:
         )
         write_html_redirect(outdir / "p" / f"{slug_}.html", canonical)
         for area in PRACTICE_AREAS[slug_]:
-            write_index(
-                outdir / "p" / slug_ / area,
-                area_page(
-                    slug_, spec, area,
-                    [e for e in matched if e.get("area") == area],
-                    [e for e in PRACTICE_PAST.get(slug_, []) if e.get("area") == area],
-                ),
-            )
+            area_events = [e for e in matched if e.get("area") == area]
+            area_past = [e for e in PRACTICE_PAST.get(slug_, []) if e.get("area") == area]
+            html_ = area_page(slug_, spec, area, area_events, area_past)
+            # a corner of the city with a couple of dates is a near-copy of
+            # the practice page: kept for visitors, out of Google's index
+            thin = recent_count(area_events, area_past) < AREA_INDEX_MIN
+            THIN_PAGES["area"] = THIN_PAGES.get("area", 0) + thin
+            write_index(outdir / "p" / slug_ / area, noindexed(html_) if thin else html_)
+            if thin:
+                continue
             urls.append(area_url(slug_, area))
             stamp(
                 area_url(slug_, area),
@@ -7645,6 +7851,8 @@ def build(outdir: Path) -> None:
             "User-agent: *\nContent-Signal: search=yes, ai-input=yes, ai-train=no\n"
             f"Allow: /\n{disallow}Sitemap: {BASE_URL}/sitemap.xml\n"
         )
+    if THIN_PAGES:
+        print(f"Out of the index as thin: {THIN_PAGES}")
     print(f"Wrote {len(urls)} pages -> {outdir}")
 
 

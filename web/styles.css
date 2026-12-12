@@ -1628,6 +1628,41 @@ body.static-page {
   scroll-margin-top: 1rem;
 }
 
+/* event pages: the site's own lines about a listing (event_context_html),
+   then the opening of the host's blurb under its own heading */
+.static-context {
+  margin: 0 0 1.8rem;
+  padding: 1rem 1.2rem;
+  border: 1px solid var(--line, rgba(127, 127, 127, 0.25));
+  border-radius: 12px;
+}
+.static-context h2,
+.static-from-host {
+  margin: 0 0 0.6rem;
+  font-family: var(--display);
+  font-size: 1.05rem;
+  font-weight: 560;
+  color: var(--ink);
+}
+.static-context-list {
+  margin: 0;
+  padding-left: 1.1rem;
+  color: var(--ink-dim);
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+.static-context-list li + li {
+  margin-top: 0.35rem;
+}
+.static-context a,
+.static-full-listing a {
+  color: var(--peach);
+}
+.static-full-listing {
+  margin: 1rem 0 0;
+  font-size: 0.95rem;
+}
+
 /* practice pages: the questions, under the listings */
 .static-faq {
   margin: 3rem 0 0;
@@ -1887,28 +1922,6 @@ body.static-page {
 .static-event-body {
   margin-top: 0.4rem;
 }
-
-/* a long blurb, folded until asked for (the script on event pages sets
-   the height) */
-.static-event-body.folded .static-prose {
-  overflow: hidden;
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 4.5rem), transparent);
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 4.5rem), transparent);
-}
-
-.read-more {
-  margin: 0.4rem 0 0;
-  padding: 0.3rem 0;
-  border: none;
-  background: none;
-  font: inherit;
-  font-weight: 600;
-  color: var(--peach);
-  cursor: pointer;
-}
-
-.read-more:hover { text-decoration: underline; text-underline-offset: 3px; }
-.read-more::after { content: " ↓"; }
 
 /* the ticket link: the one thing on the page to press, so it's filled */
 .static-cta-wrap {
