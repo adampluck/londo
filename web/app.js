@@ -410,9 +410,29 @@
 
   // ---------- data ----------
 
-  async function fetchEvents() {
+  // The first load stops at HORIZON_DAYS so the page stays quick; what
+  // lies past it is a second request, made only when someone asks for it
+  // (the "further ahead" button, a search, or a day=all / far-off date URL).
+  function horizonDate() {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
+    return new Date(today.getTime() + HORIZON_DAYS * 864e5);
+  }
+
+  function fetchEvents() {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return queryEvents(
+      `&start_at=gte.${today.toISOString()}` +
+        `&start_at=lte.${horizonDate().toISOString()}`
+    );
+  }
+
+  function fetchLaterEvents() {
+    return queryEvents(`&start_at=gt.${horizonDate().toISOString()}`);
+  }
+
+  async function queryEvents(range) {
     // keep events visible for sources whose scrape succeeded recently;
     // drop rows not re-confirmed within 3 days (likely cancelled/removed)
     const staleCutoff = new Date(Date.now() - 3 * 864e5).toISOString();
@@ -422,11 +442,9 @@
       order: "start_at.asc",
       limit: "1000",
     });
-    const horizon = new Date(today.getTime() + HORIZON_DAYS * 864e5);
     const url =
       `${SUPABASE_URL}/rest/v1/events?${params}` +
-      `&start_at=gte.${today.toISOString()}` +
-      `&start_at=lte.${horizon.toISOString()}` +
+      range +
       `&duplicate_of=is.null` +
       `&is_online=eq.false` + // in-person only
       `&last_seen_at=gte.${staleCutoff}` +
@@ -458,6 +476,41 @@
       }
     }
     throw lastErr;
+  }
+
+  // Past-the-horizon events, fetched once and merged into state.events.
+  // Concurrent callers share the one request; a failure clears it so the
+  // next ask tries again.
+  let laterLoaded = false;
+  let laterPromise = null;
+  function ensureLater() {
+    if (laterLoaded) return Promise.resolve();
+    if (!laterPromise) {
+      laterPromise = fetchLaterEvents()
+        .then((rows) => {
+          const seen = new Set(
+            state.events.map((e) => `${e.source}:${e.source_id}`)
+          );
+          const extra = rows.filter(
+            (e) => siteMatch(e) && !seen.has(`${e.source}:${e.source_id}`)
+          );
+          state.events = state.events.concat(extra);
+          laterLoaded = true;
+        })
+        .finally(() => {
+          laterPromise = null;
+        });
+    }
+    return laterPromise;
+  }
+
+  // A URL that points past the first load's window: everything ahead, or a
+  // date beyond the horizon.
+  function wantsLater() {
+    if (state.day === "all" || state.query.trim()) return true;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(state.day))
+      return new Date(state.day + "T00:00:00") > horizonDate();
+    return false;
   }
 
   // ---------- time helpers ----------
@@ -669,7 +722,8 @@
   }
 
   function browseEvents() {
-    // when searching, scan all loaded events (up to 30 days) — day filter hides too much
+    // when searching, scan all loaded events (the later ones are fetched
+    // as the search starts) — the day filter would hide too much
     if (state.query.trim()) {
       return state.events.filter((e) => baseFilter(e) && !hasStarted(e));
     }
@@ -857,12 +911,13 @@
 
   function isKnownDay(day) {
     return (
-      ["today", "tomorrow", "weekend", "7", "30"].includes(day) ||
+      ["today", "tomorrow", "weekend", "7", "30", "all"].includes(day) ||
       /^\d{4}-\d{2}-\d{2}$/.test(day)
     );
   }
 
   function matchesDay(e, day) {
+    if (day === "all") return true;
     if (day === "7" || day === "30")
       return new Date(e.start_at).getTime() <= Date.now() + Number(day) * 864e5;
     const range = dayRange(day);
@@ -1548,6 +1603,46 @@
     return wrap;
   }
 
+  // On the 30-day window, the way on: everything after it. Until the later
+  // events are fetched we can't know there are any, so the button shows;
+  // once they are, only if something past day 30 passes the filters.
+  function canGoFurther() {
+    if (state.day !== "30" || state.query.trim()) return false;
+    if (!laterLoaded) return true;
+    const until30 = Date.now() + 30 * 864e5;
+    return state.events.some(
+      (e) => baseFilter(e) && new Date(e.start_at).getTime() > until30
+    );
+  }
+
+  function furtherButton() {
+    const wrap = document.createElement("div");
+    wrap.className = "show-more";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "key show-more-btn";
+    btn.textContent = "further ahead";
+    btn.title = "show everything listed after the next 30 days";
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      btn.textContent = "looking further…";
+      try {
+        await ensureLater();
+      } catch (_) {
+        btn.disabled = false;
+        btn.textContent = "couldn't load — try again";
+        return;
+      }
+      state.day = "all";
+      state.surprise = null;
+      // the 30 days already drawn stay where they are, so the new ones
+      // simply arrive below the button's spot
+      renderWithoutCardAnim();
+    });
+    wrap.appendChild(btn);
+    return wrap;
+  }
+
   function renderBrowse(container) {
     const events = browseEvents();
     announceResults(events.length);
@@ -1563,6 +1658,15 @@
           "nothing in this window — try a wider look.";
         frag.appendChild(empty);
         frag.appendChild(showMoreButton());
+        container.replaceChildren(frag);
+        return;
+      }
+      if (canGoFurther()) {
+        const empty = document.createElement("p");
+        empty.className = "status";
+        empty.textContent = "nothing in the next 30 days — look further ahead?";
+        frag.appendChild(empty);
+        frag.appendChild(furtherButton());
         container.replaceChildren(frag);
         return;
       }
@@ -1586,13 +1690,18 @@
     }
 
     const byDay = new Map();
+    const thisYear = londonDate(new Date()).slice(0, 4);
     for (const e of events) {
       const day = new Date(e.start_at).toLocaleDateString("en-GB", {
         weekday: "long",
         day: "numeric",
         month: "long",
+        // a listing next year says so: "Saturday 9 January 2027"
+        ...(londonDate(e.start_at).slice(0, 4) !== thisYear
+          ? { year: "numeric" }
+          : {}),
         timeZone: "Europe/London",
-      });
+      }).replace(",", ""); // en-GB puts a comma before a year
       if (!byDay.has(day)) byDay.set(day, []);
       byDay.get(day).push(e);
     }
@@ -1633,6 +1742,7 @@
       frag.appendChild(section);
     }
     if (canExpandTo30()) frag.appendChild(showMoreButton());
+    else if (canGoFurther()) frag.appendChild(furtherButton());
     container.replaceChildren(frag);
     rebindClickTracking();
   }
@@ -2512,6 +2622,10 @@
       state.surprise = null;
       window.clearTimeout(searchTimer);
       searchTimer = window.setTimeout(render, 150);
+      // a search reaches past the first load's 30 days: fetch the rest once,
+      // then repaint with whatever the box says by then
+      if (state.query.trim() && !laterLoaded)
+        ensureLater().then(render, () => {});
     });
 
     // lens toggle: pick a stop directly
@@ -3006,6 +3120,17 @@
 
   let eventsLoaded = false;
 
+  // build_site.py puts a plain list of the next 30 days in the shell, for
+  // crawlers and AI assistants that don't run JavaScript; an inline script
+  // hides it before first paint. The first render replaces it. If the
+  // events won't load, it comes back under the error as the fallback.
+  const homeListing = document.getElementById("home-listing");
+  function showHomeListing(container) {
+    if (!homeListing || !container) return;
+    homeListing.hidden = false;
+    container.appendChild(homeListing);
+  }
+
   // Cards open the listing's page in this tab, so back has to land where
   // you were. A page kept whole in the back/forward cache needs nothing;
   // one that reloads renders its list only after the fetch, by which time
@@ -3047,6 +3172,12 @@
       renderSeoNav();
       applyLandingFromUrl();
       applyStateFromUrl();
+      if (wantsLater()) {
+        // best effort: without them the first 30 days still draw
+        try {
+          await ensureLater();
+        } catch (_) {}
+      }
       // sync chrome to any landing filter (topic chips / category / day)
       document
         .querySelectorAll("#category-pills .key")
@@ -3075,6 +3206,7 @@
           `<button class="key" id="retry-load" type="button">try again</button></p>`;
         const btn = document.getElementById("retry-load");
         if (btn) btn.addEventListener("click", reloadEvents);
+        showHomeListing(events);
       }
     }
   }
@@ -3085,6 +3217,7 @@
     if (events) {
       events.innerHTML =
         '<p class="status" aria-live="polite">reconnecting…</p>';
+      showHomeListing(events);
     }
     await attemptLoad(startLoadingCycle());
   }

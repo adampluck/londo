@@ -1016,6 +1016,33 @@ main {
   }
 }
 
+/* the shell's plain next-30-days list (build_site.py home_listing_html):
+   hidden while the app runs, shown under the error if events won't load */
+.home-listing {
+  margin: 2rem 0;
+  color: var(--ink-dim);
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+.home-listing h2 {
+  font-family: var(--display);
+  font-size: 1.2rem;
+  font-weight: 560;
+  color: var(--ink);
+}
+.home-listing h3 {
+  margin: 1.4rem 0 0.4rem;
+  font-size: 1rem;
+  color: var(--ink);
+}
+.home-listing ul {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+.home-listing a {
+  color: var(--peach);
+}
+
 /* expand default 7-day browse to the full 30-day horizon */
 .show-more {
   display: flex;

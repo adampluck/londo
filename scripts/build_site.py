@@ -426,6 +426,65 @@ def inject_spotlight(outdir: Path, events: list[dict]) -> None:
         index.write_text(text)
 
 
+def home_listing_html(events: list[dict]) -> str:
+    """The next 30 days as plain text links, for the SPA shell. Crawlers and
+    AI assistants that don't run JavaScript otherwise find only the
+    spotlight row on the main page. Text only (no images) to keep the shell
+    light. An inline script hides it before first paint, the first render
+    replaces it, and app.js shows it again if the events won't load. It
+    deliberately avoids the .day-group class, which signup.js uses to place
+    its callout."""
+    now = datetime.now(LONDON)
+    live = [e for e in within_window(events, HORIZON_DAYS) if _ends_at(e) > now]
+    if not live:
+        return ""
+    out = [
+        '<section id="home-listing" class="home-listing" aria-labelledby="home-listing-title">',
+        f'<h2 id="home-listing-title">Every event in the next {HORIZON_DAYS} days '
+        f'({len(live)})</h2>',
+    ]
+    day = None
+    for e in live:
+        d = _md_day(e)
+        if d != day:
+            if day is not None:
+                out.append("</ul>")
+            day = d
+            out.append(f"<h3>{esc(d)}</h3><ul>")
+        bits = [fmt_time_range(e), event_place(e), fmt_price(e)]
+        kinds = event_practices(e)
+        if kinds:
+            bits.append(", ".join(kinds))
+        rest = " · ".join(esc(b) for b in bits if b)
+        title = esc(unicodedata.normalize("NFKC", e["title"]))
+        out.append(
+            f'<li><a href="{esc(event_url(e))}">{title}</a>'
+            + (f" — {rest}" if rest else "")
+            + "</li>"
+        )
+    out.append("</ul>")
+    out.append(
+        f'<p>Further ahead: <a href="{BASE_URL}/?day=all">every later date</a> · '
+        f'<a href="{BASE_URL}/llms-full.txt">every upcoming event, in Markdown</a></p>'
+    )
+    out.append("</section>")
+    out.append('<script>document.getElementById("home-listing").hidden=true</script>')
+    return "".join(out)
+
+
+def inject_home_listing(outdir: Path, events: list[dict]) -> None:
+    """Put the plain next-30-days list at the foot of the shell's #events."""
+    block = home_listing_html(events)
+    if not block:
+        return
+    index = outdir / "index.html"
+    text = index.read_text()
+    m = re.search(r'<main id="events">.*?(?=\n?\s*</main>)', text, re.S)
+    if not m:
+        return
+    index.write_text(text[: m.end()] + "\n    " + block + text[m.end():])
+
+
 # set from SITES by main(); the script builds one site per invocation
 BASE_URL = SITES["londo"]["base_url"]
 SITE = SITES["londo"]
@@ -7222,6 +7281,8 @@ def build(outdir: Path) -> None:
     build_explore_tiles(events)
     # the static top-picks row links to event pages, so it waits for slugs
     inject_spotlight(outdir, events)
+    # the plain 30-day list links to event pages too
+    inject_home_listing(outdir, events)
     # Which listings have a page of their own, for the main page's cards:
     # one added since this build has none yet, and links out instead.
     (outdir / "event-pages.json").write_text(
