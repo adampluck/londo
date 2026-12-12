@@ -2936,7 +2936,10 @@ def date_strip_html(events: list[dict], days: int, other_url: str | None) -> str
 def home_date_strip_html(event: dict | None = None) -> str:
     """The date strip on a page with no day groups of its own: each tick
     opens the main page on that day, and an event page's own day is lit
-    so the strip says where in the month it falls."""
+    so the strip says where in the month it falls. The links are
+    rel=nofollow: each is a ?day= copy of the main page, ~32 of them on
+    every static page, and none is a page Google should spend crawls on
+    (the shell's canonical is / regardless)."""
     have = {_start_london(e).date() for e in SITE_EVENTS}
     own = _start_london(event).date() if event else None
     today = datetime.now(LONDON).date()
@@ -2947,14 +2950,14 @@ def home_date_strip_html(event: dict | None = None) -> str:
         href = f"{BASE_URL}/?day={day.isoformat()}"
         if day == own:
             ticks.append(
-                f'<a class="tick cursor" href="{href}" aria-current="date">{cell}</a>'
+                f'<a class="tick cursor" href="{href}" rel="nofollow" aria-current="date">{cell}</a>'
             )
         elif day in have:
-            ticks.append(f'<a class="tick" href="{href}">{cell}</a>')
+            ticks.append(f'<a class="tick" href="{href}" rel="nofollow">{cell}</a>')
         else:
             ticks.append(f'<span class="tick spent" aria-hidden="true">{cell}</span>')
     ranges = [
-        f'<a class="tick" href="{BASE_URL}/?day={n}">{n}<small>days</small></a>'
+        f'<a class="tick" href="{BASE_URL}/?day={n}" rel="nofollow">{n}<small>days</small></a>'
         for n in LISTING_WINDOWS
     ]
     return _strip(ticks, ranges)
@@ -5392,7 +5395,7 @@ def when_page(which: str, events: list[dict]) -> str:
       <p class="static-lead">{esc(lead)}</p>
     </div>
     <p class="static-venue-facts" id="when-stale" data-until="{until.isoformat()}" hidden>
-      This list was for {esc(until.strftime("%A %-d %B"))}. <a href="{BASE_URL}/?day=today">See what's on today →</a></p>
+      This list was for {esc(until.strftime("%A %-d %B"))}. <a href="{BASE_URL}/tonight/">See what's on today →</a></p>
   </header>
   {journey_promo_html() if which == "this-weekend" else ""}
   <div class="static-when">{groups}</div>
