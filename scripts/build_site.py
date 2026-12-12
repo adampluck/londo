@@ -464,8 +464,11 @@ def home_listing_html(events: list[dict]) -> str:
         )
     out.append("</ul>")
     out.append(
-        f'<p>Further ahead: <a href="{BASE_URL}/?day=all">every later date</a> · '
-        f'<a href="{BASE_URL}/llms-full.txt">every upcoming event, in Markdown</a></p>'
+        # no /?day=all link: a query-string copy of / is a near-duplicate
+        # page for Google to crawl (the footer avoids ?topic= for the same
+        # reason); the full list lives at llms-full.txt instead
+        f'<p>Further ahead: <a href="{BASE_URL}/llms-full.txt">every upcoming '
+        f'event, in Markdown</a></p>'
     )
     out.append("</section>")
     out.append('<script>document.getElementById("home-listing").hidden=true</script>')
