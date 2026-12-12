@@ -3064,9 +3064,24 @@ def stamp(url: str, events: list[dict], past: list[dict] = ()) -> None:
 _PENDING_MD: tuple[str, str] | None = None
 
 
+def nofollow_spa_views(html_text: str) -> str:
+    """rel=nofollow on every link into a ?query view of the main page (a
+    filtered list, the map, a day): each is a near-copy of / that Google
+    would otherwise spend crawls on. Done once here so no link builder
+    has to remember it."""
+    spa = re.escape(f'href="{BASE_URL}/?')
+
+    def add(m: re.Match) -> str:
+        tag = m.group(0)
+        return tag if " rel=" in tag else tag[:2] + ' rel="nofollow"' + tag[2:]
+
+    return re.sub(rf"<a\b[^>]*{spa}[^>]*>", add, html_text)
+
+
 def write_index(path: Path, html_text: str) -> None:
     global _PENDING_MD
     path.mkdir(parents=True, exist_ok=True)
+    html_text = nofollow_spa_views(html_text)
     (path / "index.html").write_text(html_text)
     if _PENDING_MD:
         md_url, md = _PENDING_MD
