@@ -3097,7 +3097,13 @@ THIN_PAGES: dict[str, int] = {}  # per build, for the summary line
 
 
 def noindexed(html_text: str) -> str:
-    """The page with noindex,follow in its head."""
+    """The page with noindex,follow in its head, and without its Markdown
+    twin: a .md file can't carry a robots tag, so Google could index the
+    copy instead (write_index only writes index.md beside a page that
+    links to it)."""
+    html_text = re.sub(
+        r'\s*<link rel="alternate" type="text/markdown"[^>]*>', "", html_text
+    )
     return html_text.replace(
         "</head>", '  <meta name="robots" content="noindex, follow">\n</head>', 1
     )
@@ -4536,16 +4542,35 @@ def _price_line(event: dict, slug_: str, label: str) -> str:
     )
 
 
+def event_main_practice(event: dict) -> str | None:
+    """The practice a listing is plainly about: one whose terms are in its
+    title, else its hook (a child such as 5Rhythms over its parent). A
+    practice matched only through the host, tags or blurb could be a
+    passing mention, and the lines below would then describe the wrong
+    thing in the site's own voice, so those get none."""
+    slugs = EVENT_PRACTICES.get((event["source"], event["source_id"]), [])
+    for field in ("title", "hook"):
+        text = (event.get(field) or "").lower()
+        hits = [
+            s for s in slugs
+            if s in PRACTICES
+            and any(t.lower() in text for t in PRACTICES[s].get("terms") or [PRACTICES[s]["label"]])
+        ]
+        if hits:
+            return next((s for s in hits if PRACTICES[s].get("parent")), hits[0])
+    return None
+
+
 def event_context_html(event: dict) -> str:
     """'Good to know': the site's own lines about a listing (see above).
     Empty when there's too little to say."""
     lines: list[str] = []
-    slugs = EVENT_PRACTICES.get((event["source"], event["source_id"]), [])
-    spec = PRACTICES.get(slugs[0]) if slugs else None
+    main = event_main_practice(event)
+    spec = PRACTICES.get(main) if main else None
     if spec:
         label = spec["label"]
         intro = (spec.get("intro") or [""])[0]
-        guide = f' <a href="{practice_url(slugs[0])}">Our guide to {esc(label)} in London →</a>'
+        guide = f' <a href="{practice_url(main)}">Our guide to {esc(label)} in London →</a>'
         if intro:
             lines.append(f"{esc(_first_sentence(intro))}{guide}")
     hours = _hours_text(event)
@@ -4557,7 +4582,7 @@ def event_context_html(event: dict) -> str:
     if traits:
         lines.append(esc(f"From the listing: {_join_words(traits[:4])}."))
     if spec:
-        price = _price_line(event, slugs[0], spec["label"])
+        price = _price_line(event, main, spec["label"])
         if price:
             lines.append(esc(price))
     key = organizer_key(event)
