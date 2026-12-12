@@ -1663,6 +1663,37 @@ body.static-page {
   font-size: 0.95rem;
 }
 
+/* practice pages: the first-timer's guide (scripts/practice_guides.py) */
+.static-guide {
+  margin: 3rem 0 0;
+  max-width: 46rem;
+}
+.static-guide h2 {
+  margin: 0 0 0.4rem;
+  font-family: var(--display);
+  font-size: 1.25rem;
+  font-weight: 560;
+  letter-spacing: -0.01em;
+}
+.static-guide h3 {
+  margin: 1.4rem 0 0.4rem;
+  font-family: var(--display);
+  font-size: 1.02rem;
+  font-weight: 560;
+  color: var(--ink);
+}
+.static-guide p,
+.static-guide li {
+  color: var(--ink-dim);
+  line-height: 1.65;
+}
+.static-guide ul {
+  padding-left: 1.1rem;
+}
+.static-guide li + li {
+  margin-top: 0.4rem;
+}
+
 /* practice pages: the questions, under the listings */
 .static-faq {
   margin: 3rem 0 0;

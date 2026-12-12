@@ -28,6 +28,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from practice_guides import GUIDES as PRACTICE_GUIDES
+
 LONDON = ZoneInfo("Europe/London")
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -5063,6 +5065,7 @@ def listing_page(
     past_html: str = "",
     json_ld_extra: list[dict] | None = None,
     ahead: list[dict] | None = None,
+    guide: dict | None = None,
 ) -> str:
     paras = intro or listing_intro_paragraphs(key, kind, label, len(events), days)
     lead_html = "".join(f'<p class="static-lead">{esc(p)}</p>' for p in paras)
@@ -5138,6 +5141,7 @@ def listing_page(
   {groups}
   {ahead_html}
   {extra_html}
+  {guide_html(label, guide) if guide else ""}
   {past or past_html}
   {faq}
   {explore_html(*explore_key)}{back_hosts}
@@ -5161,6 +5165,7 @@ def listing_page(
             past=org["past"] if org else None,
             faq=faq_items,
             own_site=org["url"] if org else None,
+            guide=(label, guide) if guide else None,
         )
         if other_url != canonical
         else None,
@@ -6488,6 +6493,22 @@ def event_markdown(event: dict, past: bool = False) -> str:
     return "\n".join(lines) + "\n"
 
 
+def guide_html(label: str, guide: dict) -> str:
+    """A practice page's first-timer's guide (scripts/practice_guides.py)."""
+    first = "".join(f"<p>{esc(p)}</p>" for p in guide["first"])
+    bring = (
+        f"<h3>What to bring</h3><p>{esc(guide['bring'])}</p>"
+        if guide.get("bring") else ""
+    )
+    choose = "".join(f"<li>{esc(c)}</li>" for c in guide["choose"])
+    return (
+        '<section class="static-guide static-prose">'
+        f"<h2>A first-timer’s guide to {esc(label)}</h2>"
+        f"<h3>How a session runs</h3>{first}{bring}"
+        f"<h3>How to choose one</h3><ul>{choose}</ul></section>"
+    )
+
+
 def listing_markdown(
     title: str,
     canonical: str,
@@ -6497,6 +6518,7 @@ def listing_markdown(
     past: list[dict] | None = None,
     faq: list[tuple[str, str]] | None = None,
     own_site: str | None = None,
+    guide: tuple[str, dict] | None = None,
 ) -> str:
     lines = [f"# {title}", "", *[l for p in paras for l in (p, "")]]
     if own_site:
@@ -6508,6 +6530,14 @@ def listing_markdown(
         lines += ["", "## Further ahead", "", *[event_line_md(e) for e in ahead[:60]]]
     if past:
         lines += ["", "## Recently hosted", "", *[event_line_md(e, past=True) for e in past[:20]]]
+    if guide:
+        label, g = guide
+        lines += ["", f"## A first-timer’s guide to {label}", "", "### How a session runs"]
+        for para in g["first"]:
+            lines += ["", para]
+        if g.get("bring"):
+            lines += ["", "### What to bring", "", g["bring"]]
+        lines += ["", "### How to choose one", ""] + [f"- {c}" for c in g["choose"]]
     if faq:
         lines += ["", "## Common questions"]
         for q, a in faq:
@@ -7274,6 +7304,7 @@ def practice_page_extras(slug_: str, spec: dict, matched: list[dict]) -> dict:
         + by_area
         + past_events_html(past, "Recently in London"),
         "faq_items": list(spec.get("faq") or []) + ([price_faq] if price_faq else []),
+        "guide": PRACTICE_GUIDES.get(slug_),
         "context": practice_view(slug_),
         "where": practice_where(slug_),
         "placeholder": search_placeholder(spec.get("chip") or spec["label"])
