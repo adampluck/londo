@@ -1655,8 +1655,13 @@ body.static-page {
   margin-top: 0.35rem;
 }
 .static-context a,
-.static-full-listing a {
+.static-full-listing a,
+.static-guide a,
+.article-body a,
+.article-more a,
+.article-others a {
   color: var(--peach);
+  text-underline-offset: 0.15em;
 }
 .static-full-listing {
   margin: 1rem 0 0;
