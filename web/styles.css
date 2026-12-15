@@ -2106,6 +2106,116 @@ body.static-page {
   margin-top: 0.3rem;
 }
 
+/* articles (scripts/articles.py): one reading column, live listings
+   breaking out to the page width between paragraphs */
+.article-head {
+  max-width: 44rem;
+}
+.article-byline {
+  margin: 0;
+  color: var(--ink-dim);
+  font-size: 0.9rem;
+}
+.article-byline a {
+  color: inherit;
+}
+.article-cover {
+  margin: 1.5rem 0 2rem;
+  max-width: 52rem;
+}
+.article-cover img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius, 16px);
+}
+.article-body > p,
+.article-body > ul,
+.article-body > h2,
+.article-body > h3 {
+  max-width: 42rem;
+}
+.article-body > h2 {
+  margin: 2.4rem 0 0.6rem;
+  font-family: var(--display);
+  font-size: 1.4rem;
+  font-weight: 560;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+.article-body > h2:first-child {
+  margin-top: 0;
+}
+.article-listing {
+  margin: 1.5rem 0 2rem;
+}
+.article-listing .day-heading {
+  font-size: inherit;
+}
+.article-more {
+  margin: 0.9rem 0 0;
+  font-size: 0.95rem;
+}
+.article-others {
+  margin: 3rem 0 0;
+  max-width: 42rem;
+}
+.article-others h2 {
+  margin: 0 0 0.5rem;
+  font-family: var(--display);
+  font-size: 1.15rem;
+  font-weight: 560;
+}
+.article-others ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  line-height: 1.6;
+}
+.article-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 1.25rem;
+  margin: 1.5rem 0 0;
+}
+.article-card {
+  display: grid;
+  align-content: start;
+  overflow: hidden;
+  border-radius: var(--radius, 16px);
+  background: var(--card);
+  border: 1px solid var(--card-edge);
+  color: var(--ink);
+  text-decoration: none;
+}
+.article-card img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.article-card-text {
+  display: grid;
+  gap: 0.35rem;
+  padding: 1rem 1.1rem 1.2rem;
+}
+.article-card .static-kicker {
+  margin: 0;
+}
+.article-card-title {
+  font-family: var(--display);
+  font-size: 1.15rem;
+  font-weight: 560;
+  line-height: 1.3;
+}
+.article-card-desc {
+  color: var(--ink-dim);
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+.article-card:hover .article-card-title,
+.article-card:focus-visible .article-card-title {
+  text-decoration: underline;
+}
+
 .static-cta {
   display: inline-block;
   padding: 0.75rem 1.5rem;

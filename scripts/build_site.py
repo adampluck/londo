@@ -28,6 +28,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from articles import ARTICLES
 from practice_guides import GUIDES as PRACTICE_GUIDES
 
 LONDON = ZoneInfo("Europe/London")
@@ -3289,6 +3290,9 @@ def seo_nav_html() -> str:
     if _journeys_on():
         parts.append('<span class="seo-sep" aria-hidden="true">·</span>')
         parts.append(f'<a href="{journeys_url()}">journeys</a>')
+    if _articles_on():
+        parts.append('<span class="seo-sep" aria-hidden="true">·</span>')
+        parts.append(f'<a href="{articles_url()}">articles</a>')
     # a season's page from a few weeks before it, while people search
     if _season_pages_on():
         for slug_, spec in SEASONS.items():
@@ -6591,7 +6595,7 @@ def llms_txt() -> str:
         "every event has its own page with the date, venue, price and a "
         "link to book.",
         "",
-        "Event, practice, topic, host, venue, day and about pages have a "
+        "Event, practice, topic, host, venue, day, article and about pages have a "
         "Markdown version: add `index.md` to the URL "
         f"(e.g. {BASE_URL}/p/breathwork/index.md). Search the site with "
         f"`GET {BASE_URL}/.well-known/search?q={{query}}` (results in Markdown).",
@@ -6624,6 +6628,12 @@ def llms_txt() -> str:
         lines += ["", "## Through the year", ""]
         for slug_, spec in SEASONS.items():
             lines.append(f"- [{spec['seo_title']}]({season_url(slug_)}): {first(spec['intro'][0])}")
+    if _articles_on():
+        lines += ["", "## Articles", ""]
+        lines += [
+            f"- [{a['title']}]({article_url(a['slug'])}): {a['description']}"
+            for a in ARTICLES
+        ]
     more = []
     own = ORGANIZERS.get(SITE["name"])
     if own and own.get("intro") and SITE["name"] in SITE_ORGANIZERS:
@@ -6712,6 +6722,282 @@ def about_page(paragraphs: list[str]) -> str:
         meta_desc,
         canonical,
         DEFAULT_OG_IMAGE,
+        body,
+        css_prefix="..",
+        markdown=md,
+    )
+
+
+# ---- Articles (scripts/articles.py) ----------------------------------------
+# /articles/ and /articles/<slug>/: long-form pieces in the site's own
+# words, with live listings dropped in where the text calls for them.
+
+ARTICLE_IMAGES = "articles"  # in the site overlay; copied to the output root
+ARTICLE_AUTHOR = "Adam"
+
+
+def _articles_on() -> bool:
+    return bool((SITE_JSON.get("features") or {}).get("articles")) and bool(ARTICLES)
+
+
+def articles_url() -> str:
+    return f"{BASE_URL}/articles/"
+
+
+def article_url(slug_: str) -> str:
+    return f"{BASE_URL}/articles/{slug_}/"
+
+
+def article_image_url(article: dict) -> str:
+    return f"{BASE_URL}/{ARTICLE_IMAGES}/{article['image']}"
+
+
+def _long_date(iso: str) -> str:
+    d = date.fromisoformat(iso)
+    return f"{d.day} {d.strftime('%B %Y')}"
+
+
+def _site_href(href: str) -> str:
+    return f"{BASE_URL}{href}" if href.startswith("/") else href
+
+
+_INLINE_RE = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)|\*\*(.+?)\*\*")
+
+
+def article_inline_html(text: str) -> str:
+    """**bold** and [text](href) in otherwise plain text."""
+    out, last = [], 0
+    for m in _INLINE_RE.finditer(text):
+        out.append(esc(text[last:m.start()]))
+        if m.group(1) is not None:
+            out.append(f'<a href="{esc(_site_href(m.group(2)))}">{esc(m.group(1))}</a>')
+        else:
+            out.append(f"<strong>{esc(m.group(3))}</strong>")
+        last = m.end()
+    out.append(esc(text[last:]))
+    return "".join(out)
+
+
+def article_inline_md(text: str) -> str:
+    return _INLINE_RE.sub(
+        lambda m: f"[{m.group(1)}]({_site_href(m.group(2))})"
+        if m.group(1) is not None else f"**{m.group(3)}**",
+        text,
+    )
+
+
+def article_events(
+    spec: dict, events: list[dict], avoid: list[str] = (), taken: set = frozenset()
+) -> tuple[str, list[dict]]:
+    """(heading, events) for an article's listings block: the article's
+    window while it has something on, else the next 30 days. One card per
+    series, soonest first. `avoid`: words a title mustn't contain (a pub
+    talk in a piece about not drinking); `taken`: series an earlier block
+    of the same article already showed."""
+    # the practice an event is plainly about (its title or hook), not one
+    # it only brushes past in its host's name, tags or blurb: a hammock
+    # gong bath at a dance studio isn't ecstatic dance
+    practices = set(spec.get("practices") or [])
+    unwanted = set(spec.get("exclude") or [])
+    traits = set(spec.get("traits") or [])
+    avoid_re = (
+        re.compile(r"\b(" + "|".join(map(re.escape, avoid)) + r")\b", re.I) if avoid else None
+    )
+
+    def wanted(e: dict) -> bool:
+        if avoid_re and avoid_re.search(e.get("title") or ""):
+            return False
+        main = event_main_practice(e)
+        if main in unwanted:
+            return False
+        return main in practices or bool(traits & set(e.get("traits") or []))
+
+    def pick(evs: list[dict]) -> list[dict]:
+        seen, out = set(taken), []
+        for e in sorted(evs, key=lambda e: e["start_at"]):
+            key = (e.get("title") or "").strip().lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(e)
+            if len(out) == spec.get("limit", 4):
+                break
+        return out
+
+    matched = [e for e in events if wanted(e)]
+    today = datetime.now(LONDON).date()
+    if spec.get("from") and spec.get("to"):
+        lo, hi = date.fromisoformat(spec["from"]), date.fromisoformat(spec["to"])
+        if hi >= today:
+            inside = pick([e for e in matched if lo <= _start_london(e).date() <= hi])
+            if inside:
+                return spec.get("heading") or "Coming up", inside
+    soon = pick([e for e in matched if _start_london(e).date() <= today + timedelta(days=30)])
+    return "Coming up", soon
+
+
+def _article_blocks(article: dict, events: list[dict]) -> tuple[str, str, list[dict]]:
+    """The body as (html, markdown, events shown)."""
+    html_parts: list[str] = []
+    md_parts: list[str] = []
+    shown: list[dict] = []
+    taken: set = set()
+    for block in article["body"]:
+        if isinstance(block, dict) and "events" in block:
+            spec = block["events"]
+            heading, evs = article_events(spec, events, article.get("avoid") or (), taken)
+            taken.update((e.get("title") or "").strip().lower() for e in evs)
+            more_href, more_label = spec.get("more") or (None, None)
+            more_html = (
+                f'<p class="article-more"><a href="{esc(_site_href(more_href))}">'
+                f"{esc(more_label)} →</a></p>" if more_href else ""
+            )
+            if evs:
+                shown += evs
+                cards = "".join(event_card(e, dated=True) for e in evs)
+                html_parts.append(
+                    f'<section class="day-group article-listing"><h3 class="day-heading">'
+                    f'<span>{esc(heading)}</span></h3><div class="grid">{cards}</div>'
+                    f"{more_html}</section>"
+                )
+                md_parts.append(f"### {heading}\n\n" + "\n".join(event_line_md(e) for e in evs))
+            elif more_html:
+                html_parts.append(more_html)
+            if more_href:
+                md_parts.append(f"[{more_label}]({_site_href(more_href)})")
+        elif block.startswith("### "):
+            html_parts.append(f"<h3>{esc(block[4:])}</h3>")
+            md_parts.append(block)
+        elif block.startswith("## "):
+            html_parts.append(f"<h2>{esc(block[3:])}</h2>")
+            md_parts.append(block)
+        elif block.startswith("- "):
+            items = [l[2:] for l in block.split("\n") if l.startswith("- ")]
+            html_parts.append(
+                "<ul>" + "".join(f"<li>{article_inline_html(i)}</li>" for i in items) + "</ul>"
+            )
+            md_parts.append("\n".join(f"- {article_inline_md(i)}" for i in items))
+        else:
+            html_parts.append(f"<p>{article_inline_html(block)}</p>")
+            md_parts.append(article_inline_md(block))
+    return "".join(html_parts), "\n\n".join(md_parts), shown
+
+
+def _article_byline(article: dict) -> str:
+    when = f"Published {_long_date(article['published'])}"
+    if article["updated"] != article["published"]:
+        when = f"Updated {_long_date(article['updated'])}"
+    return (
+        f'<p class="article-byline">By <a href="{about_url()}">{esc(ARTICLE_AUTHOR)}</a>'
+        f' · <time datetime="{article["updated"]}">{esc(when)}</time></p>'
+    )
+
+
+def article_page(article: dict, events: list[dict]) -> tuple[str, list[dict]]:
+    """An article's page. Returns (html, events shown) for the sitemap."""
+    canonical = article_url(article["slug"])
+    image = article_image_url(article)
+    body_html, body_md, shown = _article_blocks(article, events)
+    others = [a for a in ARTICLES if a["slug"] != article["slug"]]
+    more = (
+        '<section class="article-others"><h2>More articles</h2><ul>'
+        + "".join(
+            f'<li><a href="{article_url(a["slug"])}">{esc(a["title"])}</a></li>'
+            for a in others
+        )
+        + "</ul></section>"
+        if others else ""
+    )
+    body = f"""
+  <nav class="static-crumbs" aria-label="breadcrumb">
+    <a href="{BASE_URL}/">{esc(display_name())}</a>
+    <span aria-hidden="true">/</span>
+    <a href="{articles_url()}">articles</a>
+  </nav>
+  <article class="article">
+    <header class="static-list-head article-head">
+      <p class="static-kicker">{esc(article["kicker"])}</p>
+      <h1 class="static-title">{esc(article["title"])}</h1>
+      {_article_byline(article)}
+    </header>
+    <figure class="article-cover"><img src="{esc(image)}" alt="{esc(article["image_alt"])}" width="1200" height="630"></figure>
+    <div class="static-prose article-body">{body_html}</div>
+  </article>
+  {more}
+  <p class="static-back"><a href="{articles_url()}">← all articles</a></p>"""
+    json_ld = {
+        "@context": "https://schema.org",
+        "@type": "Article",
+        "headline": article["title"],
+        "description": article["description"],
+        "image": [image],
+        "datePublished": article["published"],
+        "dateModified": article["updated"],
+        "mainEntityOfPage": canonical,
+        "author": {"@type": "Person", "name": ARTICLE_AUTHOR, "url": about_url()},
+        "publisher": {
+            "@type": "Organization",
+            "name": display_name(),
+            "url": f"{BASE_URL}/",
+            **({"logo": f"{BASE_URL}/logo.png"} if SITE["name"] == "psyconnect" else {}),
+        },
+    }
+    md = (
+        f"# {article['title']}\n\n"
+        f"By {ARTICLE_AUTHOR}, {display_name()} · {_long_date(article['updated'])}\n\n"
+        f"{body_md}\n\nPage: {canonical}\n\n---\n"
+        f"From [{display_name()}]({BASE_URL}/) — every upcoming listing: {BASE_URL}/llms-full.txt\n"
+    )
+    return page(
+        article["seo_title"],
+        article["description"],
+        canonical,
+        image,
+        body,
+        json_ld=json_ld,
+        css_prefix="../..",
+        markdown=md,
+    ), shown
+
+
+def articles_index_page() -> str:
+    canonical = articles_url()
+    cards = "".join(
+        f'<a class="article-card" href="{article_url(a["slug"])}">'
+        f'<img src="{esc(article_image_url(a))}" alt="" loading="lazy" width="1200" height="630">'
+        f'<span class="article-card-text"><span class="static-kicker">{esc(a["kicker"])}</span>'
+        f'<span class="article-card-title">{esc(a["title"])}</span>'
+        f'<span class="article-card-desc">{esc(a["description"])}</span></span></a>'
+        for a in ARTICLES
+    )
+    lead = (
+        "Guides to London's conscious and connection scene: what happens at "
+        "a first session, how to choose between them, and what's on, with "
+        "the listings kept up to date."
+    )
+    body = f"""
+  <nav class="static-crumbs" aria-label="breadcrumb">
+    <a href="{BASE_URL}/">{esc(display_name())}</a>
+    <span aria-hidden="true">/</span>
+    <span>articles</span>
+  </nav>
+  <header class="static-list-head">
+    <p class="static-kicker">articles</p>
+    <h1 class="static-title">Articles and guides</h1>
+    <div class="static-intro"><p class="static-lead">{esc(lead)}</p></div>
+  </header>
+  <div class="article-cards">{cards}</div>
+  <p class="static-back"><a href="{BASE_URL}/">← all of {esc(display_name())}</a></p>"""
+    md = "\n".join(
+        ["# Articles and guides", "", lead, "",
+         *[f"- [{a['title']}]({article_url(a['slug'])}): {a['description']}" for a in ARTICLES],
+         "", f"Page: {canonical}", ""]
+    )
+    return page(
+        f"Articles and guides — {display_name()}",
+        lead,
+        canonical,
+        article_image_url(ARTICLES[0]),
         body,
         css_prefix="..",
         markdown=md,
@@ -7784,6 +8070,20 @@ def build(outdir: Path) -> None:
             write_index(outdir / slug_, html_)
             urls.append(season_url(slug_))
             stamp(season_url(slug_), upcoming, shown_past)
+
+    if _articles_on():
+        write_index(outdir / "articles", articles_index_page())
+        urls.append(articles_url())
+        LASTMOD[articles_url()] = max(a["updated"] for a in ARTICLES)
+        for a in ARTICLES:
+            html_, shown = article_page(a, events)
+            write_index(outdir / "articles" / a["slug"], html_)
+            urls.append(article_url(a["slug"]))
+            # the words' date, unless the live listings moved since
+            stamp(article_url(a["slug"]), shown)
+            LASTMOD[article_url(a["slug"])] = max(
+                a["updated"], LASTMOD.get(article_url(a["slug"])) or ""
+            )
 
     if _when_pages_on():
         for which in WHEN_PAGES:

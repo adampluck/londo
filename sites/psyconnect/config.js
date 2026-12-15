@@ -88,7 +88,8 @@ self.LONDO_CONFIG = {
       "venuePages": true,
       "whenPages": true,
       "seasonPages": true,
-      "journeys": true
+      "journeys": true,
+      "articles": true
     },
     "mapTiles": "light_all",
     "featured": {
