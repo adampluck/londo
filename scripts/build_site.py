@@ -6497,6 +6497,19 @@ def event_markdown(event: dict, past: bool = False) -> str:
     return "\n".join(lines) + "\n"
 
 
+def practice_guide(slug_: str) -> dict | None:
+    """The practice page's guide, plus a link to an article that goes
+    further on the same practice (articles.py "practice")."""
+    guide = PRACTICE_GUIDES.get(slug_)
+    if not guide:
+        return None
+    if _articles_on():
+        for a in ARTICLES:
+            if a.get("practice") == slug_:
+                return {**guide, "more": (article_url(a["slug"]), a["title"])}
+    return guide
+
+
 def guide_html(label: str, guide: dict) -> str:
     """A practice page's first-timer's guide (scripts/practice_guides.py)."""
     first = "".join(f"<p>{esc(p)}</p>" for p in guide["first"])
@@ -6509,7 +6522,12 @@ def guide_html(label: str, guide: dict) -> str:
         '<section class="static-guide static-prose">'
         f"<h2>A first-timer’s guide to {esc(label)}</h2>"
         f"<h3>How a session runs</h3>{first}{bring}"
-        f"<h3>How to choose one</h3><ul>{choose}</ul></section>"
+        f"<h3>How to choose one</h3><ul>{choose}</ul>"
+        + (
+            f'<p class="static-guide-more"><a href="{esc(guide["more"][0])}">'
+            f'{esc(guide["more"][1])} →</a></p>' if guide.get("more") else ""
+        )
+        + "</section>"
     )
 
 
@@ -6807,9 +6825,15 @@ def article_events(
     def wanted(e: dict) -> bool:
         if avoid_re and avoid_re.search(e.get("title") or ""):
             return False
+        if "max_price" in spec and not e.get("is_free"):
+            low = e.get("price_min")
+            if low is None or float(low) > spec["max_price"]:
+                return False
         main = event_main_practice(e)
         if main in unwanted:
             return False
+        if not practices and not traits:
+            return True
         return main in practices or bool(traits & set(e.get("traits") or []))
 
     def pick(evs: list[dict]) -> list[dict]:
@@ -6833,7 +6857,10 @@ def article_events(
             if inside:
                 return spec.get("heading") or "Coming up", inside
     soon = pick([e for e in matched if _start_london(e).date() <= today + timedelta(days=30)])
-    return "Coming up", soon
+    # a windowed block's own heading names its window, so it can't stand
+    # over the fallback; an open-ended block's heading always fits
+    windowed = spec.get("from") and spec.get("to")
+    return ("Coming up" if windowed else spec.get("heading") or "Coming up"), soon
 
 
 def _article_blocks(article: dict, events: list[dict]) -> tuple[str, str, list[dict]]:
@@ -7590,7 +7617,7 @@ def practice_page_extras(slug_: str, spec: dict, matched: list[dict]) -> dict:
         + by_area
         + past_events_html(past, "Recently in London"),
         "faq_items": list(spec.get("faq") or []) + ([price_faq] if price_faq else []),
-        "guide": PRACTICE_GUIDES.get(slug_),
+        "guide": practice_guide(slug_),
         "context": practice_view(slug_),
         "where": practice_where(slug_),
         "placeholder": search_placeholder(spec.get("chip") or spec["label"])
