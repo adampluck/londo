@@ -6920,6 +6920,60 @@ def _article_byline(article: dict) -> str:
     )
 
 
+def _article_practices(article: dict) -> list[str]:
+    """The practices an article's listings are about, in the order it
+    covers them, plus its own "practice"."""
+    out: list[str] = []
+    for slug_ in [article.get("practice")] + [
+        s for b in article["body"] if isinstance(b, dict) and "events" in b
+        for s in b["events"].get("practices") or []
+    ]:
+        if slug_ and slug_ not in out:
+            out.append(slug_)
+    return out
+
+
+def _practice_chips(slugs: list[str], where: str) -> str:
+    """Chips to the practice pages that exist and have something on."""
+    live = {s: spec for s, spec, matched in SITE_PRACTICES if matched}
+    return "".join(
+        f'<a class="static-chip" href="{practice_url(s)}" '
+        f'data-goatcounter-click="static/{where}-practice">'
+        f'{esc(live[s].get("chip") or live[s]["label"])}</a>'
+        for s in slugs if s in live
+    )
+
+
+def articles_events_nav(practice_slugs: list[str]) -> str:
+    """The bar over the articles: a way back to the listings that the
+    article itself doesn't stand between. All events first, then the
+    near days, then the practices this page is about."""
+    when = "".join(
+        f'<a class="static-chip" href="{BASE_URL}/{w}/" '
+        f'data-goatcounter-click="static/article-nav-{w}">{w.replace("-", " ")}</a>'
+        for w in (WHEN_PAGES if _when_pages_on() else ())
+    )
+    return (
+        '<nav class="article-nav" aria-label="Events">'
+        f'<a class="article-nav-all" href="{BASE_URL}/" '
+        'data-goatcounter-click="static/article-nav-all">All events in London →</a>'
+        f'<span class="article-nav-chips">{when}{_practice_chips(practice_slugs[:4], "article-nav")}</span>'
+        "</nav>"
+    )
+
+
+def articles_explore_html() -> str:
+    """The foot of an article: every practice with something on."""
+    slugs = [s for s, spec, matched in SITE_PRACTICES if matched and not spec.get("parent")]
+    return (
+        '<section class="article-explore"><h2>Find something on</h2>'
+        f'<p class="static-chips">{_practice_chips(slugs, "article-foot")}</p>'
+        f'<a class="article-nav-all" href="{BASE_URL}/" '
+        'data-goatcounter-click="static/article-foot-all">All events in London →</a>'
+        "</section>"
+    )
+
+
 def article_page(article: dict, events: list[dict]) -> tuple[str, list[dict]]:
     """An article's page. Returns (html, events shown) for the sitemap."""
     canonical = article_url(article["slug"])
@@ -6936,6 +6990,7 @@ def article_page(article: dict, events: list[dict]) -> tuple[str, list[dict]]:
         if others else ""
     )
     body = f"""
+  {articles_events_nav(_article_practices(article))}
   <nav class="static-crumbs" aria-label="breadcrumb">
     <a href="{BASE_URL}/">{esc(display_name())}</a>
     <span aria-hidden="true">/</span>
@@ -6950,6 +7005,7 @@ def article_page(article: dict, events: list[dict]) -> tuple[str, list[dict]]:
     <figure class="article-cover"><img src="{esc(image)}" alt="{esc(article["image_alt"])}" width="1200" height="630"></figure>
     <div class="static-prose article-body">{body_html}</div>
   </article>
+  {articles_explore_html()}
   {more}
   <p class="static-back"><a href="{articles_url()}">← all articles</a></p>"""
     json_ld = {
@@ -7002,7 +7058,11 @@ def articles_index_page() -> str:
         "a first session, how to choose between them, and what's on, with "
         "the listings kept up to date."
     )
+    # the hub's chips: the practices its articles cover, busiest first
+    covered = {s for a in ARTICLES for s in _article_practices(a)}
+    busiest = [s for s, spec, matched in sorted(SITE_PRACTICES, key=lambda x: -len(x[2])) if s in covered]
     body = f"""
+  {articles_events_nav(busiest)}
   <nav class="static-crumbs" aria-label="breadcrumb">
     <a href="{BASE_URL}/">{esc(display_name())}</a>
     <span aria-hidden="true">/</span>
