@@ -13,12 +13,17 @@ logger = logging.getLogger(__name__)
 STANDALONE_URL = "https://api.momence.com/schedule/GetLatestStandalone"
 SESSIONS_URL = "https://api.momence.com/host-plugins/host/{host_id}/host-schedule/sessions"
 
-# Momence hosts to scrape (momence.com/u/<slug>). Only the host page's
-# Workshops tab is kept ('special-event-new' sessions); the recurring
-# studio classes on the Classes tab ('fitness') are skipped.
-HOSTS = [
-    "om-being-5qclsU",
-]
+# The sessions API requires page and pageSize, and rejects pageSize > 100.
+PAGE_SIZE = 100
+MAX_PAGES = 20
+
+# Momence hosts to scrape (momence.com/u/<slug>), each with the classes to
+# keep. Everything on the host page's Workshops tab ('special-event-new'
+# sessions) is kept; the Classes tab ('fitness') is mostly the studio's yoga
+# timetable, so only the class names listed here (lowercase) get through.
+HOSTS: dict[str, set[str]] = {
+    "om-being-5qclsU": {"cacao community"},
+}
 
 
 class MomenceScraper(BaseScraper):
@@ -27,22 +32,22 @@ class MomenceScraper(BaseScraper):
     The host page is a JS app fed by two public endpoints: the
     GetLatestStandalone schedule API resolves a host slug to its numeric
     host id and display name, and the host-plugins sessions API returns
-    every upcoming session (both tabs) as JSON in one page.
+    every upcoming session (both tabs) as paginated JSON.
     """
 
     source_name = "momence"
 
     def scrape(self) -> list[Event]:
         events: list[Event] = []
-        for slug in HOSTS:
+        for slug, classes in HOSTS.items():
             try:
-                events.extend(self._scrape_host(slug))
+                events.extend(self._scrape_host(slug, classes))
             except Exception:
                 logger.exception("Momence host '%s' failed", slug)
         logger.info("Scraped %d events from Momence", len(events))
         return events
 
-    def _scrape_host(self, slug: str) -> list[Event]:
+    def _scrape_host(self, slug: str, classes: set[str]) -> list[Event]:
         params = urlencode(
             {"hostUrl": slug, "timezoneOffset": 0, "excludeCollections": "true"}
         )
@@ -53,24 +58,39 @@ class MomenceScraper(BaseScraper):
             url=f"https://momence.com/u/{slug}",
         )
 
-        data = self.get(SESSIONS_URL.format(host_id=host_id)).json()
-        items = data.get("payload") or []
-        workshops = [i for i in items if i.get("type") == "special-event-new"]
+        items = self._fetch_sessions(host_id)
+        kept = [
+            i
+            for i in items
+            if i.get("type") == "special-event-new"
+            or (i.get("sessionName") or "").strip().lower() in classes
+        ]
         logger.info(
-            "Host '%s' lists %d sessions, %d workshops",
+            "Host '%s' lists %d sessions, keeping %d",
             slug,
             len(items),
-            len(workshops),
+            len(kept),
         )
 
         events = []
-        for item in workshops:
+        for item in kept:
             if item.get("isCancelled"):
                 continue
             event = _build_event(item, organizer)
             events.append(event)
             logger.info("Scraped: %s", event.title)
         return events
+
+    def _fetch_sessions(self, host_id: int) -> list[dict]:
+        sessions: dict[int, dict] = {}
+        for page in range(MAX_PAGES):
+            params = urlencode({"page": page, "pageSize": PAGE_SIZE})
+            url = f"{SESSIONS_URL.format(host_id=host_id)}?{params}"
+            payload = self.get(url).json().get("payload") or []
+            sessions.update((item["id"], item) for item in payload)
+            if len(payload) < PAGE_SIZE:
+                break
+        return list(sessions.values())
 
 
 def _build_event(item: dict, organizer: Organizer) -> Event:
