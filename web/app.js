@@ -2815,6 +2815,18 @@
       a.textContent = "hosts";
       frag.appendChild(a);
     }
+    // the /articles/ hub (build_site.py writes it when this is on)
+    if (FEATURES.articles) {
+      const sep = document.createElement("span");
+      sep.className = "seo-sep";
+      sep.setAttribute("aria-hidden", "true");
+      sep.textContent = "·";
+      frag.appendChild(sep);
+      const a = document.createElement("a");
+      a.href = staticPages ? "articles/" : "articles/index.html";
+      a.textContent = "articles";
+      frag.appendChild(a);
+    }
     nav.replaceChildren(frag);
     renderChannelLink();
   }
