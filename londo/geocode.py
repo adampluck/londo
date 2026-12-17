@@ -34,6 +34,7 @@ import requests
 
 from londo.geo import LONDON_BBOX, OUTER_POSTCODE_RE, POSTCODE_RE
 from londo.models import Event, Location
+from londo.near import tidy_place
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +69,9 @@ CHAIN_KM = 1.5
 
 
 def place_key(venue: str | None, address: str | None) -> str:
-    """Normalised venue + address, the key places are remembered by."""
+    """Normalised venue + address, the key places are remembered by.
+    Walking directions are stored as "Near <station>", so key them so too."""
+    venue, address = tidy_place(venue, address)
     text = f"{venue or ''} | {address or ''}".lower()
     return re.sub(r"\s+", " ", text).strip()
 

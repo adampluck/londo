@@ -3785,6 +3785,9 @@ def clean_venue(event: dict) -> str:
     venue = (event.get("venue_name") or "").strip()
     if not venue or len(venue) > 40 or venue.lower() in _NOT_A_VENUE:
         return ""
+    # "Near Tufnell Park" (londo/near.py) is a spot, not a room with a page
+    if venue.startswith("Near "):
+        return ""
     return "" if _DIRECTIONS_RE.search(venue) else venue
 
 
@@ -3812,6 +3815,8 @@ def event_place(event: dict) -> str:
     venue = clean_venue(event)
     if venue:
         return venue
+    if (event.get("venue_name") or "").startswith("Near "):
+        return event["venue_name"]
     return f"{event['area']} London" if event.get("area") else ""
 
 

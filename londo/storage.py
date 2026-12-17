@@ -10,6 +10,7 @@ from pathlib import Path
 import requests
 
 from londo.models import Event
+from londo.near import tidy_place
 
 logger = logging.getLogger(__name__)
 
@@ -387,6 +388,12 @@ def _event_to_row(event: Event) -> dict:
             tzinfo=timezone.utc,
         )
 
+    venue, address = (
+        tidy_place(loc.venue_name, loc.address, loc.latitude, loc.longitude)
+        if loc
+        else (None, None)
+    )
+
     return {
         "source": event.source,
         "source_id": event.source_id,
@@ -399,8 +406,8 @@ def _event_to_row(event: Event) -> dict:
         "start_at": start_at.isoformat() if start_at else None,
         "end_at": event.end_datetime.isoformat() if event.end_datetime else None,
         "is_all_day": event.is_all_day,
-        "venue_name": loc.venue_name if loc else None,
-        "address": loc.address if loc else None,
+        "venue_name": venue,
+        "address": address,
         "city": (loc.city if loc else None) or "London",
         "latitude": loc.latitude if loc else None,
         "longitude": loc.longitude if loc else None,
