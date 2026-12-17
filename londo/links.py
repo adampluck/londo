@@ -72,9 +72,17 @@ def _is_private_host(url: str) -> bool:
         return False  # a domain name, not an IP literal
 
 
+def _is_skipped_host(url: str) -> bool:
+    """Match whole domains: "x.com" must not catch humanitix.com."""
+    from urllib.parse import urlparse
+
+    host = (urlparse(url).hostname or "").lower()
+    return any(host == d or host.endswith("." + d) for d in SKIP_DOMAINS)
+
+
 def classify_url(url: str) -> tuple[str, str] | None:
     """Return (kind, key) for a URL, or None if it can't be an event link."""
-    if any(d in url.lower() for d in SKIP_DOMAINS):
+    if _is_skipped_host(url):
         return None
     if _is_private_host(url):
         return None
@@ -192,21 +200,7 @@ class LinkFetcher(BaseScraper):
             og = soup.find("meta", property="og:image")
             image = og["content"] if og and og.get("content") else None
 
-        offers = ld.get("offers")
-        if isinstance(offers, dict):
-            offers = [offers]
-        price_tiers = []
-        for offer in offers or []:
-            try:
-                price_tiers.append(
-                    PriceTier(
-                        name=_text(offer.get("name")) or "Ticket",
-                        amount=Decimal(str(offer.get("price", 0))),
-                        currency=offer.get("priceCurrency") or "GBP",
-                    )
-                )
-            except Exception:
-                continue
+        price_tiers = _ld_price_tiers(ld.get("offers"))
 
         org = ld.get("organizer")
         if isinstance(org, list):
@@ -237,6 +231,36 @@ class LinkFetcher(BaseScraper):
             organizer=organizer,
             scraped_at=datetime.now(timezone.utc),
         )
+
+
+def _ld_price_tiers(offers) -> list[PriceTier]:
+    """Ticket prices from a schema.org offers value. A price range
+    (AggregateOffer) carries no "price" of its own, only the tickets inside
+    it or lowPrice/highPrice. An offer with no price at all is left out:
+    unknown must not read as free."""
+    if isinstance(offers, dict):
+        offers = [offers]
+    tiers: list[PriceTier] = []
+    for offer in offers or []:
+        if not isinstance(offer, dict):
+            continue
+        currency = offer.get("priceCurrency") or "GBP"
+        nested = _ld_price_tiers(offer.get("offers"))
+        if nested:
+            tiers.extend(nested)
+            continue
+        name = _text(offer.get("name")) or "Ticket"
+        prices = [offer.get("price")]
+        if prices[0] in (None, ""):
+            prices = list(dict.fromkeys([offer.get("lowPrice"), offer.get("highPrice")]))
+        for price in prices:
+            if price in (None, ""):
+                continue
+            try:
+                tiers.append(PriceTier(name=name, amount=Decimal(str(price)), currency=currency))
+            except Exception:
+                continue
+    return tiers
 
 
 def _iter_json_ld_events(soup: BeautifulSoup):
