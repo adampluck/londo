@@ -1738,9 +1738,10 @@ PRIVACY_CONTENT: dict[str, list[str]] = {
         "A few settings, like a dismissed pop-up, are remembered in your "
         "browser's local storage. They stay on your device and are never "
         "sent to us.",
-        "The site is hosted on GitHub Pages, and event images are resized "
-        "by wsrv.nl; like any web server, both see your IP address when "
-        "your browser loads a page or image.",
+        "The site is hosted on GitHub Pages and served through Cloudflare, "
+        "which speeds it up and protects it from attacks; event images are "
+        "resized by wsrv.nl. Like any web server, each of them sees your IP "
+        "address when your browser loads a page or image.",
         "Event listings are read from a public database built from "
         "ticketing platforms and organisers' own calendars — nothing "
         "you do on this site is written back to it.",
