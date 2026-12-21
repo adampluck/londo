@@ -87,6 +87,11 @@ TILES_MAX = 6
 SEND_WEEKDAY = 3  # Thursday: lands before the weekend's plans are made
 SEND_HOUR = 9
 WINDOW = timedelta(days=7)
+# Send dates (London) with no email: a run for one of these exits before it
+# touches Kit, so WEEKLY_EMAIL_MODE can stay on schedule. Preview still works.
+# 24 Dec 2026: Christmas week had 6 events, none on psychedelics or
+# consciousness; 31 Dec goes out as the New Year edition.
+SKIP_SENDS = {"2026-12-24"}
 
 # palette: psyconnect's light theme, as literal colours for email clients
 CREAM, CARD, EDGE = "#f6efe4", "#fffcf5", "#e6d8c3"
@@ -975,6 +980,9 @@ def main() -> None:
         send_at = send_at.astimezone(bs.LONDON)
     else:
         send_at = next_send(now)
+    if args.mode != "preview" and f"{send_at:%Y-%m-%d}" in SKIP_SENDS:
+        print(f"{send_at:%d %b %Y} is in SKIP_SENDS: no email this week")
+        return
     upcoming = site_events()
     events = week_events(upcoming, send_at)
     slugs = live_slugs()
