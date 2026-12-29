@@ -7878,6 +7878,9 @@ def write_listing(
             css_prefix="../../..", strip_events=month, **page_kw,
         ),
     )
+    # which range leads changes with how busy the week is, so the address
+    # the other page had last time must still go somewhere
+    write_index(outdir.joinpath(*parts, f"{lead_days}-days"), moved_page(canonical))
 
 
 def build(outdir: Path) -> None:
@@ -8108,6 +8111,10 @@ def build(outdir: Path) -> None:
             **practice_page_extras(slug_, spec, matched),
         )
         write_html_redirect(outdir / "p" / f"{slug_}.html", canonical)
+        # an area page that drops below AREA_MIN_EVENTS sends its visitors
+        # up to the practice page instead of 404ing
+        for area in set(AREAS) - set(PRACTICE_AREAS[slug_]):
+            write_index(outdir / "p" / slug_ / area, moved_page(canonical))
         for area in PRACTICE_AREAS[slug_]:
             area_events = [e for e in matched if e.get("area") == area]
             area_past = [e for e in PRACTICE_PAST.get(slug_, []) if e.get("area") == area]
